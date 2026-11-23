@@ -1,1 +1,14 @@
-{"name":"agentic-stlc-registry","version":"0.1.0","private":true,"description":"STLC agent and skill registry, Python preflight tooling"}
+{
+  "name": "agentic-stlc-registry",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "description": "Agentic STLC demo with browser E2E and API suites",
+  "scripts": {
+    "demo:start": "node examples/demo-repo/server.mjs",
+    "test:browser": "playwright test -c playwright.config.mjs",
+    "test:browser:headed": "playwright test -c playwright.config.mjs --headed",
+    "test:smoke": "python3 scripts/stlc.py run-demo --config examples/demo.project.json --approve --output artifacts/demo-run.json"
+  },
+  "devDependencies": {"@playwright/test": "1.58.2"}
+}

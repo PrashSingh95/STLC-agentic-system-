@@ -39,3 +39,8 @@ Inspect the platform itself with:
 python3 scripts/stlc.py inspect --config examples/platform.project.json
 python3 scripts/stlc.py plan --config examples/platform.project.json
 ```
+
+## Phase 3 demo: real browser E2E (v0.3)
+
+Run `npm install --no-audit --no-fund`, then `npx playwright install chromium`, followed by `npm run test:browser`.
+Playwright starts the bundled localhost demo server automatically and executes five tests (three browser UI flows and two HTTP API checks). See [browser E2E guide](docs/demo-browser-e2e.md). CI also runs `.github/workflows/browser-e2e.yml`.
