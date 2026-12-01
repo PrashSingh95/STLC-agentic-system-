@@ -1,17 +1,47 @@
 name: local-fe-be
 version: 0.2.0
 source: local-github-checkout
+entry_modes:
+  - repository
+  - website_url
+scope_input:
+  optional: [requirements, test_scope]
+  default: safe_smoke
+limitations:
+  - website_url uses the experimental exact-origin read-only smoke runner
+  - this local demo workflow does not implement mobile_app execution
 stages:
+  - id: mode_selection
+    type: select_entry_mode
+    accepts: [repository, website_url]
+    produces: entry_mode
+  - id: authorization
+    type: policy_check
+    needs: [entry_mode, target_url_or_repository]
+    produces: approved_scope
   - id: inspect
     agent: repository-analysis-agent
+    when: entry_mode == repository
     mode: read_only
   - id: plan
     agent: test-planning-agent
+    when: entry_mode == repository
     mode: read_only
+  - id: website_smoke
+    type: browser_workflow
+    when: entry_mode == website_url
+    needs: [approved_scope]
+    command: npm run website:smoke -- --url <target_url> --policy <authorization_policy>
+    produces: actual_execution_evidence
+  - id: collect_scope
+    type: collect_or_default_scope
+    needs: [entry_mode, approved_scope]
+    optional_input: [requirements, test_scope]
   - id: approval
     type: human_approval
   - id: execute_demo
     agent: test-execution-agent
+    when: entry_mode == repository
     constraint: bundled_demo_only
     command: python3 scripts/stlc.py run-demo --config examples/demo.project.json --approve
   - id: report

@@ -1,29 +1,81 @@
 name: full-stlc
-version: 0.1.0
-entrypoint: repository-analysis
+version: 0.2.0
+entrypoint: intake
+entry_modes:
+  - id: repository
+    required: [repository_reference]
+    optional: [requirements, deployed_url, test_scope]
+    status: supported_for_read_only_inspection_and_bundled_demo_execution
+  - id: website_url
+    required: [target_url, authorization_policy]
+    optional: [requirements, test_scope, credentials_reference]
+    status: experimental
+  - id: mobile_app
+    required: [app_build_or_repository, platform, authorization_policy]
+    optional: [requirements, test_scope, credentials_reference, device_matrix]
+    status: planned_capability_gated
 stages:
+  - id: intake
+    type: validate_and_route
+    accepts: [repository, website_url, mobile_app]
+    produces: [entry_mode, normalized_inputs]
+  - id: authorization
+    type: policy_check
+    needs: [entry_mode, normalized_inputs]
+    produces: [approved_scope, denied_scope]
   - id: repository-analysis
     agent: repository-analysis-agent
+    when: entry_mode == repository
     produces: inventory
+  - id: website-smoke
+    type: browser_workflow
+    command: npm run website:smoke -- --url <target_url> --policy <authorization_policy>
+    when: entry_mode == website_url
+    needs: [approved_scope]
+    produces: [website_report, browser_evidence]
+  - id: mobile-capability-check
+    type: capability_gate
+    when: entry_mode == mobile_app
+    produces: [mobile_capabilities]
+    on_unsupported: blocked
+  - id: mobile-execution
+    type: adapter_workflow
+    when: entry_mode == mobile_app and mobile_adapter_available
+    needs: [approved_scope, mobile_capabilities]
+    produces: [mobile_results, mobile_evidence]
+  - id: test-scope
+    type: collect_or_default_scope
+    needs: [entry_mode, approved_scope]
+    optional_input: [requirements, test_scope]
+    produces: test_scope
   - id: test-planning
     agent: test-planning-agent
-    needs: [inventory, requirements]
+    needs: [entry_mode, test_scope]
+    optional_needs: [inventory, requirements, website_report, mobile_capabilities]
     produces: test_plan
   - id: plan-approval
     type: human_approval
     needs: [test_plan]
   - id: api-design
     agent: api-testing-agent
-    when: api_detected
+    when: api_detected and entry_mode in [repository, website_url]
   - id: frontend-design
     agent: frontend-testing-agent
-    when: web_detected
+    when: web_detected and entry_mode in [repository, website_url]
   - id: environment-approval
     type: human_approval
     needs: [target, credentials_reference, allowlisted_commands]
   - id: test-execution
     agent: test-execution-agent
     needs: [approved_plan, approved_environment]
+    when: entry_mode == repository
+    produces: repository_execution_results
+  - id: collect-execution-results
+    type: join_available_evidence
+    needs: [website_report, mobile_results, repository_execution_results]
+    include_blocked: true
+    produces: execution_artifacts
   - id: reporting
     agent: test-report-agent
-    needs: [real_execution_results]
+    needs: [execution_artifacts, approved_scope]
+    include: [blocked_capabilities, untested_scope, evidence_references]

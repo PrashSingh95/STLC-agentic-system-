@@ -8,7 +8,8 @@
     "demo:start": "node examples/demo-repo/server.mjs",
     "test:browser": "playwright test -c playwright.config.mjs",
     "test:browser:headed": "playwright test -c playwright.config.mjs --headed",
-    "test:smoke": "python3 scripts/stlc.py run-demo --config examples/demo.project.json --approve --output artifacts/demo-run.json"
+    "test:smoke": "python3 scripts/stlc.py run-demo --config examples/demo.project.json --approve --output artifacts/demo-run.json",
+    "website:smoke": "node scripts/website-smoke.mjs"
   },
   "devDependencies": {"@playwright/test": "1.58.2"}
 }

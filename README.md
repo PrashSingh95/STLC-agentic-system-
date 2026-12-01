@@ -2,8 +2,40 @@
 
 This is the next iteration of the v0.1 agent/skill registry, configured for **GitHub local checkouts**, **mixed FE/BE**, **local execution**, and **sample requirements**.
 
+## Current capabilities and status
+
+This repository is a deterministic local STLC prototype: it has read-only repository inspection/planning, an explicitly approved bundled HTTP demo, and a real Playwright browser suite. A first URL-only smoke CLI is available for exact-origin-authorized targets. There is no LLM execution runtime, dashboard, REST API, durable run service, mobile runner, or hosted deployment.
+
+| Mode | Status | Entry point |
+|---|---|---|
+| Repository/backend | Experimental; inspect and plan are read-only, bundled demo execution is approval-gated | `python3 scripts/stlc.py inspect/plan/run-demo` |
+| Website URL | Experimental; bounded, read-only, same-origin discovery and objective smoke assertions | `npm run website:smoke -- --url URL --policy POLICY.json` |
+| Mobile app | Entry mode defined; execution planned and capability-gated because no device/build adapter exists | Not available yet |
+| Dashboard/API | Planned; no service exists | Not available |
+
+### Quickstart: authorized local website URL
+
+Install dependencies and Chromium as described in [the browser E2E guide](docs/demo-browser-e2e.md), start the bundled demo with `npm run demo:start` in one terminal, then run:
+
+```sh
+npm run website:smoke -- --url http://127.0.0.1:8085/ --policy examples/website.policy.example.json
+```
+
+The exact origin must appear in the policy. The runner only navigates and inspects same-origin pages; it does not submit forms or click controls. It writes `test-report.json` and screenshots under `artifacts/website-runs/`. A blocked target or failed objective check exits nonzero and is reported as blocked/inconclusive. This smoke flow is not the complete URL MVP in the roadmap; see [the gap analysis](docs/stlc/current-state-and-gap-analysis.md) and [implementation backlog](docs/stlc/implementation-backlog.md).
+
+### Actual support and limitations
+
+The full workflow accepts `repository`, `website_url`, or `mobile_app`, then gathers an optional test scope (defaulting to safe smoke checks). A repository can also include a deployed URL. These are workflow entry definitions; mobile app execution is still unavailable.
+
+- Prerequisites: Python 3, Node.js, npm, Playwright Chromium (for browser features). No Docker, database, LLM key, dashboard, or mobile SDK is required by the current local flows.
+- Configuration: `examples/demo.project.json` enables the bundled local demo only. `examples/website.policy.example.json` is a secret-free exact-origin authorization example; add an origin only when authorized.
+- Reports: URL smoke JSON and per-page screenshots are stored in the selected output directory under ignored `artifacts/`; Playwright reports are also written under `artifacts/`.
+- CI/CD: repository workflow files run validation/browser checks where configured; hosted CI success is not implied by local runs.
+- Security: never target a third-party site without authorization. URL mode blocks requests outside the approved origin and does not perform transactional actions. This is a prototype boundary, not a hardened network sandbox.
+- See [current-state analysis](docs/stlc/current-state-and-gap-analysis.md), [target architecture](docs/stlc/target-architecture.md), [backlog](docs/stlc/implementation-backlog.md), and [security policy](docs/security-policy.md) for detailed status.
+
 ## Quick start
-Requires Python 3.10+, Node.js 18+, for the included HTTP tests; Chromium browser execution is not yet enabled.
+Requires Python 3.10+ for the Python CLI and Node.js 18+ for the bundled demo. Install the pinned Playwright dependency and Chromium as described in the browser guide for browser testing.
 
 ```bash
 python3 scripts/validate_registry.py

@@ -1,4 +1,6 @@
 import http from 'node:http';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
 export function createDemoServer() {
   return http.createServer((req,res) => {
     if (req.url === '/api/health' && req.method === 'GET') {
@@ -21,4 +23,6 @@ export function createDemoServer() {
     res.writeHead(404);res.end('Not found');
   });
 }
-if(process.argv[1] && import.meta.url.endsWith(process.argv[1]))createDemoServer().listen(Number(process.env.PORT||8085),'127.0.0.1');
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  createDemoServer().listen(Number(process.env.PORT || 8085), '127.0.0.1');
+}
