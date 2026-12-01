@@ -31,7 +31,7 @@ stages:
     type: browser_workflow
     when: entry_mode == website_url
     needs: [approved_scope]
-    command: npm run website:smoke -- --url <target_url> --policy <authorization_policy>
+    command: python3 scripts/stlc_run.py --request <run_request.json> --output <report.json>
     produces: actual_execution_evidence
   - id: collect_scope
     type: collect_or_default_scope

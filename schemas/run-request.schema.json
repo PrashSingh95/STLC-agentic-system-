@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://stlc.local/schemas/run-request.schema.json",
+  "title": "STLC run request",
+  "type": "object",
+  "required": ["mode", "target", "authorization"],
+  "properties": {
+    "mode": { "enum": ["repository", "website_url", "mobile_app"] },
+    "target": { "type": "object" },
+    "requirements": { "type": ["array", "string", "null"] },
+    "test_scope": { "type": ["string", "object", "null"] },
+    "authorization": { "type": "object" },
+    "run_id": { "type": "string" }
+  },
+  "additionalProperties": false
+}

@@ -11,8 +11,8 @@ Assessment based on repository inspection on 2026-12-01. The roadmap is a target
 | Workflow | `workflows/full-stlc/workflow.yml`, `workflows/local-fe-be/workflow.yml` | YAML stage descriptions; Python CLI is the executable local path |
 | Repository discovery | `adapters/repositories/github_local.py` | Read-only local checkout inventory |
 | CLI and execution | `scripts/stlc.py`, `tests/run_demo.py` | Inspect, plan, approved bundled HTTP demo execution |
-| Browser testing | `playwright.config.mjs`, `tests/browser/demo.spec.mjs` | Real Playwright tests against bundled login demo; fixed localhost target |
-| Contracts | `schemas/test-case.schema.json`, `schemas/test-result.schema.json` | Test case and result schemas; no URL-run report contract |
+| Browser testing | `playwright.config.mjs`, `tests/browser/demo.spec.mjs`, `scripts/website-smoke.mjs` | Real Playwright tests against bundled demo plus bounded URL smoke adapter |
+| Run contracts | `schemas/run-request.schema.json`, `schemas/run-report.schema.json`, `scripts/stlc_run.py` | Shared mode request/report contracts; website mode executes, repository/mobile return structured blocked reports while adapters are unavailable |
 | Policy and docs | `docs/security-policy.md`, `docs/local-execution.md`, `docs/demo-browser-e2e.md` | Explicit approval and local-only boundaries, but URL authorization/run reporting were absent |
 | Mobile | Repository inventory | No Android/iOS worker, adapter, build, or execution path found |
 | User interfaces | `scripts/stlc.py`, npm scripts | Local CLI only; no dashboard or REST API found |
@@ -47,4 +47,4 @@ The browser failure was traced to `examples/demo-repo/server.mjs`: comparing a f
 
 ## First increment and remaining gaps
 
-The first increment fixes the local browser startup issue and adds `npm run website:smoke -- --url ... --policy ...`. On the bundled demo, it passed one discovered page with three objective assertions and wrote a JSON report plus screenshot. A target omitted from the exact-origin allowlist returned a structured `blocked` result before browser launch. This does not satisfy the roadmap's full URL MVP acceptance gates: there is no independently labeled search fixture, seeded broken-link fixture, authenticated mode, generated stored suite, accessibility engine, redirect-denial acceptance test, or durable run history.
+The first browser increment fixed local browser startup and added `npm run website:smoke -- --url ... --policy ...`. The shared-run increment adds `python3 scripts/stlc_run.py --request ... --output ...`; its bundled-demo request passed one discovered page, three objective assertions, and one screenshot through the run-report contract. Mobile input is accepted and explicitly blocked until a device worker exists. This does not satisfy the roadmap's full URL MVP acceptance gates: there is no independently labeled search fixture, seeded broken-link fixture, authenticated mode, generated stored suite, accessibility engine, redirect-denial acceptance test, or durable run history. Repository execution remains limited to existing inspect/plan and bundled-demo paths.

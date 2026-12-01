@@ -9,7 +9,9 @@
     "test:browser": "playwright test -c playwright.config.mjs",
     "test:browser:headed": "playwright test -c playwright.config.mjs --headed",
     "test:smoke": "python3 scripts/stlc.py run-demo --config examples/demo.project.json --approve --output artifacts/demo-run.json",
-    "website:smoke": "node scripts/website-smoke.mjs"
+    "website:smoke": "node scripts/website-smoke.mjs",
+    "stlc:run": "python3 scripts/stlc_run.py",
+    "test:contract": "python3 -m unittest tests/test_stlc_run.py"
   },
   "devDependencies": {"@playwright/test": "1.58.2"}
 }

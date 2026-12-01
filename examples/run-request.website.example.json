@@ -1,0 +1,11 @@
+{
+  "mode": "website_url",
+  "target": { "url": "http://127.0.0.1:8085/" },
+  "test_scope": null,
+  "authorization": {
+    "allowed_origins": ["http://127.0.0.1:8085"],
+    "max_pages": 10,
+    "max_depth": 3,
+    "timeout_ms": 10000
+  }
+}

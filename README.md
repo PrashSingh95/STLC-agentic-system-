@@ -13,6 +13,18 @@ This repository is a deterministic local STLC prototype: it has read-only reposi
 | Mobile app | Entry mode defined; execution planned and capability-gated because no device/build adapter exists | Not available yet |
 | Dashboard/API | Planned; no service exists | Not available |
 
+### Shared run request
+
+The first shared run-contract CLI accepts a JSON request and writes a normalized JSON report:
+
+```sh
+python3 scripts/stlc_run.py --request examples/run-request.website.example.json --output artifacts/stlc-run.json
+```
+
+Input and report contracts live in `schemas/run-request.schema.json` and `schemas/run-report.schema.json`. Website mode routes to the bounded Playwright adapter. Requests without an exact allowed origin are blocked. Mobile requests are accepted by the contract and return a structured blocked report until a device worker exists. Repository requests are path-authorization checked; general repository test execution is not enabled yet.
+
+Run `npm run test:contract` to check the contract validation cases. `examples/run-request.mobile.example.json` shows the accepted mobile request shape; it returns `blocked` until a compatible worker is configured.
+
 ### Quickstart: authorized local website URL
 
 Install dependencies and Chromium as described in [the browser E2E guide](docs/demo-browser-e2e.md), start the bundled demo with `npm run demo:start` in one terminal, then run:

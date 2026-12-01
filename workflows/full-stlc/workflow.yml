@@ -29,12 +29,13 @@ stages:
     produces: inventory
   - id: website-smoke
     type: browser_workflow
-    command: npm run website:smoke -- --url <target_url> --policy <authorization_policy>
+    command: python3 scripts/stlc_run.py --request <run_request.json> --output <report.json>
     when: entry_mode == website_url
     needs: [approved_scope]
     produces: [website_report, browser_evidence]
   - id: mobile-capability-check
     type: capability_gate
+    command: python3 scripts/stlc_run.py --request <run_request.json> --output <report.json>
     when: entry_mode == mobile_app
     produces: [mobile_capabilities]
     on_unsupported: blocked
@@ -68,6 +69,7 @@ stages:
   - id: test-execution
     agent: test-execution-agent
     needs: [approved_plan, approved_environment]
+    command: python3 scripts/stlc_run.py --request <run_request.json> --output <report.json>
     when: entry_mode == repository
     produces: repository_execution_results
   - id: collect-execution-results

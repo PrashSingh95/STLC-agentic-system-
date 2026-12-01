@@ -1,0 +1,6 @@
+{
+  "mode": "mobile_app",
+  "target": { "build": "./demo-app.apk", "platform": "android" },
+  "test_scope": null,
+  "authorization": { "approved": true }
+}

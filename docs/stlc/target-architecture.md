@@ -6,6 +6,8 @@ Keep the existing Python CLI, YAML registry, agent/skill definitions, and Node/P
 
 The workflow entry now accepts three modes: `repository`, `website_url`, and `mobile_app`. Each has its own intake requirements; optional requirements and a test-scope request are gathered after routing. With no explicit scope, the workflow selects a safe smoke scope and reports that default. A repository may include a deployed URL for combined source-aware and browser testing. Mobile input is routed through a capability check and remains blocked until a compatible worker/adapter exists.
 
+The first executable contract is `schemas/run-request.schema.json` → `scripts/stlc_run.py` → `schemas/run-report.schema.json`. Website mode invokes the Playwright adapter. Mobile mode validates then returns a blocked report until a worker is configured. Repository mode checks the requested local path against `authorization.allowed_paths` and currently reports execution as unavailable; read-only inspect/plan remain in the legacy Python CLI. Scope defaults to `safe_smoke` and the report records whether it was requested or defaulted.
+
 ```mermaid
 flowchart LR
   CLI[website:smoke CLI] --> P[Exact-origin policy]

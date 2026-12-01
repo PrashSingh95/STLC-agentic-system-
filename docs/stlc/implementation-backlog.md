@@ -5,8 +5,8 @@ Statuses describe evidence in this repository as of 2026-12-01. `verified` requi
 | ID | Status | Work | Dependencies | Acceptance evidence |
 |---|---|---|---|---|
 | STLC-00 | implemented | Inventory actual agents, skills, workflows, runners, interfaces, policy, baseline and gaps | None | `current-state-and-gap-analysis.md`; baseline commands and results recorded |
-| STLC-01 | in_progress | Fix browser demo launch and add authorized bounded URL-only browser smoke/report | Existing Playwright installation | Run against authorized local demo; inspect JSON report and screenshot evidence; verify denial and off-origin blocking |
-| STLC-02 | not_started | Add labeled website fixture and seeded broken-link control | STLC-01 | Known-good passes; seeded defect is reproducibly reported with direct evidence |
+| STLC-01 | implemented | Define shared run request/report contracts and route website URL mode through CLI; return structured blocked results for unavailable mobile/repository execution | Existing Playwright installation | `schemas/run-request.schema.json`, `schemas/run-report.schema.json`, `scripts/stlc_run.py`, and `npm run test:contract` |
+| STLC-02 | in_progress | Add labeled website fixture and seeded broken-link control | STLC-01 | Known-good passes; seeded defect is reproducibly reported with direct evidence |
 | STLC-03 | not_started | Version website map/cases/manifest and deterministic replay | STLC-02 | Fresh context replays stored cases with assertion integrity |
 | STLC-04 | not_started | Add automated policy, budget, redirect, cleanup, and report contract tests | STLC-01 | Positive and negative cases cover URL MVP safety gates |
 | STLC-05 | not_started | Connect standalone URL runs to existing SDLC entry points without duplicate coordinator | STLC-03 | Run result and evidence are traceable from SDLC workflow |
