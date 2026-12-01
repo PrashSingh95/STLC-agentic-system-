@@ -3,6 +3,10 @@
 ## Scope
 Target only the intentionally bundled demo server listening at `127.0.0.1:8085`. No external repository code or production target is executed by this workflow.
 
+## CI runner compatibility
+
+The GitHub Actions workflow pins `runs-on: ubuntu-24.04`. The repository uses Playwright 1.58.2, whose Chromium dependency installer fails on the Ubuntu 26.04 image currently selected by `ubuntu-latest`. Keep the runner pinned until Playwright and its browser dependencies are upgraded and verified on a newer Ubuntu image.
+
 ## First-time setup
 
 ```bash
