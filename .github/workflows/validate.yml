@@ -17,12 +17,16 @@ jobs:
           python-version: '3.11'
       - name: Validate registry
         run: python3 scripts/validate_registry.py
+      - name: Validate shared run contracts
+        run: npm run test:contract
       - name: Inspect repository read-only
         run: python3 scripts/stlc.py inspect --config examples/platform.project.json --output artifacts/repository-inventory.json
       - name: Create preliminary testing plan
         run: python3 scripts/stlc.py plan --config examples/platform.project.json --output artifacts/test-plan.json
       - name: Local demo FE/BE smoke tests
         run: python3 scripts/stlc.py run-demo --config examples/demo.project.json --approve --output artifacts/demo-run.json
+      - name: Shared repository-mode bundled demo
+        run: npm run stlc:run -- --request examples/run-request.repository.example.json --output artifacts/shared-repository-run.json
       - name: Upload evidence
         if: always()
         uses: actions/upload-artifact@v4

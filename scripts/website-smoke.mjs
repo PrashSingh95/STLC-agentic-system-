@@ -39,6 +39,7 @@ const timeoutMs = Math.min(Math.max(Number(policy.timeout_ms) || 10000, 1000), 3
 const runId = randomUUID();
 const output = path.resolve(options.output || `artifacts/website-runs/${runId}/test-report.json`);
 const evidenceDir = path.join(path.dirname(output), `${path.basename(output, path.extname(output))}-evidence`);
+const suitePath = path.join(path.dirname(output), `${path.basename(output, path.extname(output))}-suite.json`);
 await mkdir(evidenceDir, { recursive: true });
 
 const report = {
@@ -51,10 +52,21 @@ try {
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext();
   await context.route('**/*', route => {
+    const request = route.request();
     let requestUrl;
-    try { requestUrl = new URL(route.request().url()); } catch { return route.abort(); }
-    if (requestUrl.origin !== target.origin) return route.abort('blockedbyclient');
-    return route.continue();
+    try { requestUrl = new URL(request.url()); } catch { return route.abort(); }
+    if (requestUrl.origin !== target.origin || !['GET', 'HEAD'].includes(request.method())) return route.abort('blockedbyclient');
+    return route.fetch({ maxRedirects: 0 }).then(response => {
+      const location = response.headers().location;
+      if (response.status() >= 300 && response.status() < 400 && location) {
+        const destination = new URL(location, request.url());
+        if (destination.origin !== target.origin) {
+          report.defects.push({ severity: 'blocked', title: 'Off-origin redirect blocked', url: request.url(), destination_origin: destination.origin, oracle_type: 'authorization_policy' });
+          return route.abort('blockedbyclient');
+        }
+      }
+      return route.fulfill({ response });
+    }).catch(() => route.abort());
   });
   const queue = [{ url: target.href, depth: 0 }];
   const visited = new Set();
@@ -70,10 +82,19 @@ try {
     try {
       const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
       entry.http_status = response?.status() ?? null;
+      const redirectLocation = response?.headers()?.location;
+      if (redirectLocation) {
+        const redirectUrl = new URL(redirectLocation, url);
+        if (redirectUrl.origin !== target.origin) {
+          entry.status = 'blocked';
+          entry.error = `Off-origin redirect blocked: ${redirectUrl.origin}`;
+          report.defects.push({ severity: 'blocked', title: 'Off-origin redirect blocked', url, destination_origin: redirectUrl.origin, oracle_type: 'authorization_policy' });
+        }
+      }
       entry.title = await page.title().catch(() => '');
       entry.headings = await page.locator('h1').allTextContents().catch(() => []);
       entry.assertions = [
-        { name: 'http_success', status: response && response.status() < 400 ? 'passed' : 'failed' },
+        { name: 'http_success', status: response && response.status() >= 200 && response.status() < 300 ? 'passed' : 'failed' },
         { name: 'has_document_title', status: entry.title.trim() ? 'passed' : 'failed' },
         { name: 'has_primary_heading', status: entry.headings.some(h => h.trim()) ? 'passed' : 'failed' },
       ];
@@ -92,6 +113,7 @@ try {
         } catch {}
       }
       entry.links_discovered = sameOrigin.size;
+      if (entry.status === 'blocked') entry.assertions.forEach(assertion => { assertion.status = 'blocked'; });
       if (item.depth < (Number(policy.max_depth) || 3)) {
         for (const link of sameOrigin.keys()) if (!visited.has(link) && queue.length + visited.size < maxPages * 2) queue.push({ url: link, depth: item.depth + 1 });
       }
@@ -107,13 +129,26 @@ try {
   }
   await context.close();
   report.exploration = { discovered_pages: visited.size, inspected_pages: report.pages.filter(p => p.status === 'passed').length, queued_pages_remaining: queue.length, page_limit_reached: visited.size >= maxPages && queue.length > 0 };
-  if (report.pages.some(p => p.status === 'blocked') || report.defects.length) report.status = 'inconclusive';
+  if (report.exploration.page_limit_reached) report.limitations.push(`Page limit reached (${maxPages}); remaining discovered pages were not inspected.`);
+  if (report.pages.length && report.pages.every(p => p.status === 'blocked')) report.status = 'blocked';
+  else if (report.pages.some(p => p.status === 'blocked') || report.defects.length || report.exploration.page_limit_reached) report.status = 'inconclusive';
 } catch (error) {
   report.status = 'blocked'; report.error = String(error.message || error).slice(0, 500);
 } finally {
   await browser?.close();
+  const suite = {
+    schema_version: '1.0', suite_id: `${runId}-observed-suite`, target_origin: target.origin,
+    oracle_type: 'observed_behavior', replay_policy: 'mismatches are drift/inconclusive until independently confirmed',
+    cases: report.pages.filter(entry => entry.status === 'passed' && entry.http_status < 400).map((entry, index) => ({
+      case_id: `WEB-${String(index + 1).padStart(3, '0')}`, url: entry.url,
+      expected: { title: entry.title || '', h1: (entry.headings || []).filter(Boolean) },
+    })),
+  };
+  report.test_suite = path.relative(path.dirname(output), suitePath);
+  report.test_cases = suite.cases.map(testCase => ({ ...testCase, status: 'recorded', oracle_type: suite.oracle_type }));
   report.finished_at = new Date().toISOString();
   await mkdir(path.dirname(output), { recursive: true });
+  await writeFile(suitePath, `${JSON.stringify(suite, null, 2)}\n`);
   await writeFile(output, `${JSON.stringify(report, null, 2)}\n`);
   console.log(JSON.stringify({ run_id: runId, status: report.status, report: output, pages: report.pages.length, defects: report.defects.length }, null, 2));
 }

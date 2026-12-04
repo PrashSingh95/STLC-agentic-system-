@@ -1,0 +1,6 @@
+{
+  "allowed_origins": ["http://127.0.0.1:8086"],
+  "max_pages": 20,
+  "max_depth": 4,
+  "timeout_ms": 3000
+}

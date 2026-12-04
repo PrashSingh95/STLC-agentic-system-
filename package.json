@@ -11,7 +11,9 @@
     "test:smoke": "python3 scripts/stlc.py run-demo --config examples/demo.project.json --approve --output artifacts/demo-run.json",
     "website:smoke": "node scripts/website-smoke.mjs",
     "stlc:run": "python3 scripts/stlc_run.py",
-    "test:contract": "python3 -m unittest tests/test_stlc_run.py"
+    "test:contract": "python3 -m unittest tests/test_stlc_run.py",
+    "test:url-mvp": "playwright test -c playwright.url.config.mjs",
+    "website:replay": "node scripts/website-replay.mjs"
   },
   "devDependencies": {"@playwright/test": "1.58.2"}
 }

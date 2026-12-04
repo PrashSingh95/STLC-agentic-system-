@@ -22,6 +22,8 @@ npm run test:browser
 
 The Playwright webServer config automatically starts the demo server and stops it after tests. Run `npm run test:browser:headed` to watch the browser locally.
 
+Run `npm run test:url-mvp` for the separate local storefront fixture. It validates URL authorization, route discovery, seeded defect evidence, redirect blocking, page/time budgets, cleanup, and suite replay. CI runs both browser suites.
+
 ## Evidence
 JUnit XML, HTML report, traces/screenshots/videos on failures are under `artifacts/` or Playwright test-output. Paths are ignored by git. Checks map to sample requirement IDs, and CI uploads artifacts for failures.
 

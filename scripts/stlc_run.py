@@ -108,7 +108,7 @@ def main():
             if mode == "mobile_app":
                 report = blocked(request, run_id, scope_info, started, "Mobile adapter unavailable: no Android/iOS worker is configured.")
             elif mode == "repository":
-                report = blocked(request, run_id, scope_info, started, "Repository execution is not enabled in the shared run service; use the existing read-only inspect/plan CLI or bundled-demo workflow.")
+                report = run_repository(request, run_id, scope_info, started)
             else:
                 report = run_website(request, run_id, scope_info, started, out.parent)
         validate_report(report, load_json(ROOT / "schemas" / "run-report.schema.json"))
@@ -155,7 +155,41 @@ def run_website(request, run_id, scope, started, output_dir):
             "findings": findings + ([{"type": "adapter_error", "message": adapter_error}] if adapter_error else []),
             "coverage_limits": raw.get("limitations", ["Website adapter did not return a report."]),
             "report": {"summary": f"Inspected {len(raw.get('pages', []))} page(s); {len(cases)} assertion(s).",
-                       "adapter_status": status, "page_count": len(raw.get("pages", [])), "exit_code": proc.returncode}}
+                       "adapter_status": status, "page_count": len(raw.get("pages", [])), "exit_code": proc.returncode,
+                       "test_suite": raw.get("test_suite")}}
+
+
+def run_repository(request, run_id, scope, started):
+    target = request["target"]
+    repo = Path(target["path"]).expanduser().resolve()
+    bundled_demo = (ROOT / "examples" / "demo-repo").resolve()
+    auth = request["authorization"]
+    if repo != bundled_demo:
+        return blocked(request, run_id, scope, started, "Only the bundled demo repository has an execution adapter. Other authorized repositories remain read-only inspect/plan targets.")
+    if auth.get("approved") is not True or auth.get("allow_bundled_demo_execution") is not True:
+        return blocked(request, run_id, scope, started, "Bundled repository execution requires authorization.approved and authorization.allow_bundled_demo_execution to be true.")
+    try:
+        proc = subprocess.run([sys.executable, str(ROOT / "tests" / "run_demo.py")], cwd=ROOT,
+                              capture_output=True, text=True, timeout=90, check=False)
+        details = json.loads(proc.stdout) if proc.stdout.strip() else {}
+        checks = details.get("checks", [])
+        cases = [{"case_id": check["name"], "status": "skipped" if check["status"] == "not_run" else check["status"],
+                  "details": check.get("reason") or check.get("error")} for check in checks]
+        findings = [{"type": "test_failure", "message": c.get("details"), "case_id": c["case_id"]}
+                    for c in cases if c["status"] == "failed"]
+        limits = ["Bundled demo only; arbitrary repository code is never executed by this adapter."]
+        if any(c["status"] == "skipped" for c in cases):
+            limits.append("Some optional checks were skipped; see case results.")
+        status = "failed" if findings or proc.returncode else "passed"
+        return {"schema_version": "1.0", "run_id": run_id, "mode": "repository", "status": status,
+                "started_at": started, "finished_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+                "target": {"path": str(repo)}, "test_scope": scope, "cases": cases,
+                "evidence": [{"type": "runner_output", "runner": details.get("runner"), "checks": checks}],
+                "findings": findings, "coverage_limits": limits,
+                "report": {"summary": f"Bundled demo: {details.get('passed', 0)} checks passed, {details.get('failed', 0)} failed.",
+                           "exit_code": proc.returncode}}
+    except subprocess.TimeoutExpired:
+        return blocked(request, run_id, scope, started, "Bundled demo runner exceeded its 90 second execution budget.")
 
 
 def validate_report(report, schema):

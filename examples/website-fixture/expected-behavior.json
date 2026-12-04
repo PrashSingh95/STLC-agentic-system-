@@ -1,0 +1,10 @@
+{
+  "fixture": "local-storefront-v1",
+  "independent_expectations": {
+    "/store": { "title": "Local Store", "h1": "Local Store" },
+    "/catalog": { "title": "Catalog", "h1": "Catalog" },
+    "/search?q=notebook": { "title": "Search results", "h1": "Search results for notebook", "result": "Notebook" },
+    "/products/notebook": { "title": "Notebook", "h1": "Notebook" }
+  },
+  "seeded_defect": { "path": "/products/missing", "expected_status": 200, "actual_status": 404 }
+}

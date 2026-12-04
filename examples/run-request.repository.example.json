@@ -1,0 +1,10 @@
+{
+  "mode": "repository",
+  "target": { "path": "./examples/demo-repo" },
+  "test_scope": "safe_smoke",
+  "authorization": {
+    "allowed_paths": ["./examples/demo-repo"],
+    "approved": true,
+    "allow_bundled_demo_execution": true
+  }
+}

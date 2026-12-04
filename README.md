@@ -4,7 +4,7 @@ This is the next iteration of the v0.1 agent/skill registry, configured for **Gi
 
 ## Current capabilities and status
 
-This repository is a deterministic local STLC prototype: it has read-only repository inspection/planning, an explicitly approved bundled HTTP demo, and a real Playwright browser suite. A first URL-only smoke CLI is available for exact-origin-authorized targets. There is no LLM execution runtime, dashboard, REST API, durable run service, mobile runner, or hosted deployment.
+This repository is a deterministic local STLC prototype: it has read-only inspection/planning, shared report contracts, a controlled bundled repository demo runner, and authorized Playwright URL smoke/replay. There is no LLM execution runtime, dashboard, REST API, durable run service, mobile runner, or hosted deployment.
 
 | Mode | Status | Entry point |
 |---|---|---|
@@ -21,9 +21,9 @@ The first shared run-contract CLI accepts a JSON request and writes a normalized
 python3 scripts/stlc_run.py --request examples/run-request.website.example.json --output artifacts/stlc-run.json
 ```
 
-Input and report contracts live in `schemas/run-request.schema.json` and `schemas/run-report.schema.json`. Website mode routes to the bounded Playwright adapter. Requests without an exact allowed origin are blocked. Mobile requests are accepted by the contract and return a structured blocked report until a device worker exists. Repository requests are path-authorization checked; general repository test execution is not enabled yet.
+Input and report contracts live in `schemas/run-request.schema.json` and `schemas/run-report.schema.json`. Website mode routes to the bounded Playwright adapter. Requests without an exact allowed origin are blocked. Mobile requests are accepted by the contract and return a structured blocked report until a device worker exists. Repository requests are path-authorization checked; shared-run execution is limited to the bundled demo and requires explicit `approved` and `allow_bundled_demo_execution` policy fields. Arbitrary repository code is not executed.
 
-Run `npm run test:contract` to check the contract validation cases. `examples/run-request.mobile.example.json` shows the accepted mobile request shape; it returns `blocked` until a compatible worker is configured.
+Run `npm run test:contract` to check the contract validation cases. `examples/run-request.repository.example.json` is the controlled bundled-demo request, and `examples/run-request.mobile.example.json` shows the accepted mobile request shape; it returns `blocked` until a compatible worker is configured.
 
 ### Quickstart: authorized local website URL
 
@@ -35,9 +35,11 @@ npm run website:smoke -- --url http://127.0.0.1:8085/ --policy examples/website.
 
 The exact origin must appear in the policy. The runner only navigates and inspects same-origin pages; it does not submit forms or click controls. It writes `test-report.json` and screenshots under `artifacts/website-runs/`. A blocked target or failed objective check exits nonzero and is reported as blocked/inconclusive. This smoke flow is not the complete URL MVP in the roadmap; see [the gap analysis](docs/stlc/current-state-and-gap-analysis.md) and [implementation backlog](docs/stlc/implementation-backlog.md).
 
+The labeled local storefront fixture and URL acceptance suite run with `npm run test:url-mvp`. The suite checks known-good navigation, the seeded broken product link, blocked off-origin redirects, denied origins, page limits, bounded timeouts, and deterministic replay. Generated suites record observed behavior; replay drift is inconclusive and does not assert business correctness.
+
 ### Actual support and limitations
 
-The full workflow accepts `repository`, `website_url`, or `mobile_app`, then gathers an optional test scope (defaulting to safe smoke checks). A repository can also include a deployed URL. These are workflow entry definitions; mobile app execution is still unavailable.
+The full workflow accepts `repository`, `website_url`, or `mobile_app`, then gathers an optional test scope (defaulting to safe smoke checks). The shared CLI executes only the bundled repository demo and authorized website smoke path; arbitrary repository execution is not enabled. A repository can also include a deployed URL in the workflow definition. Mobile app execution is still unavailable.
 
 - Prerequisites: Python 3, Node.js, npm, Playwright Chromium (for browser features). No Docker, database, LLM key, dashboard, or mobile SDK is required by the current local flows.
 - Configuration: `examples/demo.project.json` enables the bundled local demo only. `examples/website.policy.example.json` is a secret-free exact-origin authorization example; add an origin only when authorized.

@@ -5,12 +5,12 @@ Statuses describe evidence in this repository as of 2026-12-01. `verified` requi
 | ID | Status | Work | Dependencies | Acceptance evidence |
 |---|---|---|---|---|
 | STLC-00 | implemented | Inventory actual agents, skills, workflows, runners, interfaces, policy, baseline and gaps | None | `current-state-and-gap-analysis.md`; baseline commands and results recorded |
-| STLC-01 | implemented | Define shared run request/report contracts and route website URL mode through CLI; return structured blocked results for unavailable mobile/repository execution | Existing Playwright installation | `schemas/run-request.schema.json`, `schemas/run-report.schema.json`, `scripts/stlc_run.py`, and `npm run test:contract` |
-| STLC-02 | in_progress | Add labeled website fixture and seeded broken-link control | STLC-01 | Known-good passes; seeded defect is reproducibly reported with direct evidence |
-| STLC-03 | not_started | Version website map/cases/manifest and deterministic replay | STLC-02 | Fresh context replays stored cases with assertion integrity |
-| STLC-04 | not_started | Add automated policy, budget, redirect, cleanup, and report contract tests | STLC-01 | Positive and negative cases cover URL MVP safety gates |
+| STLC-01 | implemented | Define shared run request/report contracts and route website, controlled repository, and mobile-blocked requests through CLI | Existing runners | `schemas/run-request.schema.json`, `schemas/run-report.schema.json`; website/mobile contract tests; bundled repo mode returns real runner evidence |
+| STLC-02 | verified | Add labeled website fixture and seeded broken-link control | STLC-01 | `npm run test:url-mvp`: independent route expectations and 404 defect evidence pass |
+| STLC-03 | verified | Write observed-behavior suite and deterministic replay in fresh browser context | STLC-02 | URL MVP acceptance run replays all generated known-good cases successfully |
+| STLC-04 | implemented | Cover policy denial, off-origin redirects, page/time budgets, browser cleanup, and report schema | STLC-01 | `npm run test:url-mvp` covers these local acceptance paths; DNS rebinding/private-network isolation remains unverified |
 | STLC-05 | not_started | Connect standalone URL runs to existing SDLC entry points without duplicate coordinator | STLC-03 | Run result and evidence are traceable from SDLC workflow |
-| STLC-06 | not_started | Expand repository/backend adapters and CI gates | STLC-05 | Real controlled demo API tests, reproducible CI evidence |
+| STLC-06 | in_progress | Expand repository/backend adapters and CI gates | STLC-05 | Shared repository mode runs controlled demo; arbitrary checkout isolation and targeted CI regression remain |
 | STLC-07 | blocked | Android/iOS execution workers and platform adapters | Device/SDK/Xcode worker availability | Capability probes and actual platform execution on compatible workers |
 | STLC-08 | deferred | Dashboard/API, durable service, multi-project operations | Stable shared run/report contracts and deployment requirements | Authenticated run lifecycle, isolation, recovery, retention and documented operational validation |
 
@@ -22,4 +22,4 @@ Statuses describe evidence in this repository as of 2026-12-01. `verified` requi
 4. Run a denied-origin case and verify it cannot reach the target.
 5. Review worktree diff and README claims; keep unimplemented roadmap capabilities labeled planned or deferred.
 
-The baseline Python `run-demo` currently depends on sandbox permission to bind an ephemeral loopback port. Record that result separately from browser runner results.
+The baseline Python `run-demo` and the shared repository adapter require loopback binding permission. Mobile remains blocked until a device worker is configured; arbitrary repository execution remains unsupported.
