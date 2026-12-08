@@ -1,9 +1,14 @@
 {
   "name": "frontend-testing-agent",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Design browser workflows and stable Playwright selectors from confirmed UI behavior.",
   "skills": [
     "frontend-e2e-testing"
+  ],
+  "tools": [
+    "list_run_files",
+    "read_artifact",
+    "view_screenshot"
   ],
   "requires_approval_for": [
     "external-writes",

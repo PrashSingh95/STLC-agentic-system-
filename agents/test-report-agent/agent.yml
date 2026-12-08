@@ -1,10 +1,15 @@
 {
   "name": "test-report-agent",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Normalize evidence, analyze failures and produce a conservative quality recommendation.",
   "skills": [
     "defect-analysis",
     "test-reporting"
+  ],
+  "tools": [
+    "list_run_files",
+    "read_artifact",
+    "view_screenshot"
   ],
   "requires_approval_for": [
     "external-writes",

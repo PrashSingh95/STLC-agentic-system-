@@ -1,9 +1,13 @@
 {
   "name": "repository-analysis-agent",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Inspect read-only repository metadata and detect frameworks, services, test commands and risks.",
   "skills": [
     "repository-analysis"
+  ],
+  "tools": [
+    "list_run_files",
+    "read_artifact"
   ],
   "requires_approval_for": [
     "external-writes",

@@ -4,12 +4,13 @@ This is the next iteration of the v0.1 agent/skill registry, configured for **Gi
 
 ## Current capabilities and status
 
-This repository is a deterministic local STLC prototype: it has read-only inspection/planning, shared report contracts, a controlled bundled repository demo runner, and authorized Playwright URL smoke/replay. There is no LLM execution runtime, dashboard, REST API, durable run service, mobile runner, or hosted deployment.
+This repository is a deterministic local STLC prototype: it has read-only inspection/planning, shared report contracts, a controlled bundled repository demo runner, and authorized Playwright URL smoke/replay. An experimental agent runtime can run individual registry agents on the Claude API (see below); there is no end-to-end agent-driven workflow, dashboard, REST API, durable run service, mobile runner, or hosted deployment.
 
 | Mode | Status | Entry point |
 |---|---|---|
 | Repository/backend | Experimental; inspect and plan are read-only, bundled demo execution is approval-gated | `python3 scripts/stlc.py inspect/plan/run-demo` |
 | Website URL | Experimental; bounded, read-only, same-origin discovery and objective smoke assertions | `npm run website:smoke -- --url URL --policy POLICY.json` |
+| Agent runtime | Experimental; runs one registry agent per stage on the Claude API with policy-gated tools; not yet wired into the full workflow | `python3 scripts/stlc_agent.py run --agent NAME ...` |
 | Mobile app | Entry mode defined; execution planned and capability-gated because no device/build adapter exists | Not available yet |
 | Dashboard/API | Planned; no service exists | Not available |
 
@@ -24,6 +25,38 @@ python3 scripts/stlc_run.py --request examples/run-request.website.example.json 
 Input and report contracts live in `schemas/run-request.schema.json` and `schemas/run-report.schema.json`. Website mode routes to the bounded Playwright adapter. Requests without an exact allowed origin are blocked. Mobile requests are accepted by the contract and return a structured blocked report until a device worker exists. Repository requests are path-authorization checked; shared-run execution is limited to the bundled demo and requires explicit `approved` and `allow_bundled_demo_execution` policy fields. Arbitrary repository code is not executed.
 
 Run `npm run test:contract` to check the contract validation cases. `examples/run-request.repository.example.json` is the controlled bundled-demo request, and `examples/run-request.mobile.example.json` shows the accepted mobile request shape; it returns `blocked` until a compatible worker is configured.
+
+### Agent runtime (experimental)
+
+`runtime/` turns the specs in `agents/` into runnable agents. For each run it builds the system prompt from `AGENT.md` and the agent's referenced `SKILL.md` files, gives Claude only the tools listed in that agent's `agent.yml` `tools` field, and loops until the agent calls `submit_result`. Every tool call is policy-checked: file tools read only the stage input (`input/`) and the run's own artifacts (`run/`), and `run_website_smoke` targets only origins passed with `--allow-origin`. Turns, tool calls and smoke runs are budgeted. The runtime then cross-checks every evidence path the agent cited: a path that doesn't exist, or that the agent never opened, is listed under `runtime.evidence_check.unverified`.
+
+Setup (the runtime needs the `anthropic` SDK; other CLIs do not):
+
+```sh
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+export ANTHROPIC_API_KEY=...   # or an `ant auth login` profile
+.venv/bin/python scripts/stlc_agent.py list                               # agents, tools, skills (no API call)
+.venv/bin/python scripts/stlc_agent.py prompt --agent test-report-agent   # assembled system prompt (no API call)
+```
+
+Analyze an existing website run report (read-only, no browsing):
+
+```sh
+.venv/bin/python scripts/stlc_agent.py run --agent test-report-agent \
+  --input-dir artifacts/localhost-3000 --input stlc-run-100.json \
+  --task "Analyze this website smoke run: classify each non-passing case and verify it against the screenshots."
+```
+
+Let the execution agent run the smoke adapter itself against an authorized origin:
+
+```sh
+.venv/bin/python scripts/stlc_agent.py run --agent test-execution-agent \
+  --allow-origin http://localhost:3000 --task "Run a smoke test of http://localhost:3000/ and report results."
+```
+
+Each run writes `<agent>.result.json` (the agent's structured result plus model, token usage and the evidence check) and `<agent>.transcript.json` (full message history and a tool-call audit log) to `artifacts/agent-runs/<run_id>/`. Exit codes: 0 for `complete` or `ready`, 2 for `blocked`, 1 for `failed`. The default model is `claude-opus-5-5` at `--effort high`, with server-side refusal fallbacks enabled (`--no-fallbacks` turns them off). Live runs are billed to your API account. `npm run test:agents` runs the runtime's unit tests against a scripted client and makes no API calls.
+
+Limits: agents run one stage at a time; the full workflow does not chain them yet (backlog STLC-10). `stlc-orchestrator` has no tools, because orchestration stays deterministic code. There are no browser-interaction tools yet (click, fill, search).
 
 ### Quickstart: authorized local website URL
 
@@ -65,13 +98,14 @@ Inspect/plan are read-only. `run-demo` starts a localhost Node.js server and tes
 - `skills/`: 7 reusable skill definitions from v0.1
 - `adapters/repositories/github_local.py`: GitHub/local checkout read-only framework and test discovery
 - `scripts/stlc.py`: inspect/plan/approved demo workflow
+- `runtime/`: agent runtime (spec loader, policy-gated tools, Claude agent loop); CLI in `scripts/stlc_agent.py`
 - `tests/run_demo.py`: runnable HTTP backend and Chromium frontend smoke tests
 - `examples/demo-repo/`: minimal example FE + BE app
 - `examples/sample-requirements.md`: traceable requirement inputs
 - `docs/local-execution.md`: instructions and execution boundaries
 
 ## Scope limitations
-This is a **deterministic prototype**, not an LLM agent runtime. Agent definitions specify intended behavior; no AI inference is performed. Planning uses simple project signals and parsed requirement IDs, not generative test design. Frontend smoke checks HTTP HTML, not browser rendering; interactive E2E, real GitHub API, GitHub Actions, sandboxed external-repo execution, flaky-test triage, and release approval remain future work.
+This is a **deterministic prototype** with an experimental agent runtime. The existing workflows (inspect, plan, smoke, replay) perform no AI inference; only `scripts/stlc_agent.py run` calls a model. Planning uses simple project signals and parsed requirement IDs, not generative test design. Frontend smoke checks HTTP HTML, not browser rendering; interactive E2E, real GitHub API, GitHub Actions, sandboxed external-repo execution, flaky-test triage, and release approval remain future work.
 
 ## GitHub repository onboarding
 Prepared for [PrashSingh95/STLC-agentic-system-](https://github.com/PrashSingh95/STLC-agentic-system-).

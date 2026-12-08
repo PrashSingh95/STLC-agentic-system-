@@ -19,6 +19,8 @@ jobs:
         run: python3 scripts/validate_registry.py
       - name: Validate shared run contracts
         run: npm run test:contract
+      - name: Agent runtime unit tests (scripted client, no API calls)
+        run: npm run test:agents
       - name: Inspect repository read-only
         run: python3 scripts/stlc.py inspect --config examples/platform.project.json --output artifacts/repository-inventory.json
       - name: Create preliminary testing plan

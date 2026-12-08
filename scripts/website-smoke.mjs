@@ -34,7 +34,7 @@ const policy = JSON.parse(await (await import('node:fs/promises')).readFile(poli
 if (!Array.isArray(policy.allowed_origins) || !policy.allowed_origins.includes(target.origin)) {
   throw new Error(`Target origin is not explicitly authorized: ${target.origin}`);
 }
-const maxPages = Math.min(Math.max(Number(policy.max_pages) || 10, 1), 30);
+const maxPages = Math.min(Math.max(Number(policy.max_pages) || 10, 1), 100);
 const timeoutMs = Math.min(Math.max(Number(policy.timeout_ms) || 10000, 1000), 30000);
 const runId = randomUUID();
 const output = path.resolve(options.output || `artifacts/website-runs/${runId}/test-report.json`);

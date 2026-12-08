@@ -1,9 +1,13 @@
 {
   "name": "api-testing-agent",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Design API positive, negative, auth and schema checks from verified contracts.",
   "skills": [
     "api-functional-testing"
+  ],
+  "tools": [
+    "list_run_files",
+    "read_artifact"
   ],
   "requires_approval_for": [
     "external-writes",

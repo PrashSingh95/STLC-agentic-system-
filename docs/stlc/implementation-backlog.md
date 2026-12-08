@@ -13,6 +13,8 @@ Statuses describe evidence in this repository as of 2026-12-01. `verified` requi
 | STLC-06 | in_progress | Expand repository/backend adapters and CI gates | STLC-05 | Shared repository mode runs controlled demo; arbitrary checkout isolation and targeted CI regression remain |
 | STLC-07 | blocked | Android/iOS execution workers and platform adapters | Device/SDK/Xcode worker availability | Capability probes and actual platform execution on compatible workers |
 | STLC-08 | deferred | Dashboard/API, durable service, multi-project operations | Stable shared run/report contracts and deployment requirements | Authenticated run lifecycle, isolation, recovery, retention and documented operational validation |
+| STLC-09 | implemented | Agent runtime: load registry agent specs and skills, run them on the Claude Messages API with per-agent tool allowlists, path/origin policy, budgets, structured `submit_result` contract, evidence cross-check and audit transcripts (`runtime/`, `scripts/stlc_agent.py`) | STLC-01 | `npm run test:agents` passes with a scripted client; a live run against a real report is still required before `verified` |
+| STLC-10 | not_started | Wire runtime agents into `workflows/full-stlc` stages (deterministic orchestrator calls agent stages, joins artifacts) | STLC-09 | URL run executes smoke → agent analysis → report end to end from one command |
 
 ## Current first-increment validation plan
 

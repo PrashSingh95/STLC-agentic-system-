@@ -1,6 +1,6 @@
 {
   "name": "stlc-orchestrator",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Control lifecycle, approvals, workflow state, routing and retries.",
   "skills": [
     "repository-analysis-agent",
@@ -10,6 +10,7 @@
     "test-execution-agent",
     "test-report-agent"
   ],
+  "tools": [],
   "requires_approval_for": [
     "external-writes",
     "production-targets",

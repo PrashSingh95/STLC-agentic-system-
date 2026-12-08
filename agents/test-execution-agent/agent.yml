@@ -1,9 +1,15 @@
 {
   "name": "test-execution-agent",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Route approved, allowlisted test commands to isolated execution workers and capture artifacts.",
   "skills": [
     "test-execution"
+  ],
+  "tools": [
+    "list_run_files",
+    "read_artifact",
+    "view_screenshot",
+    "run_website_smoke"
   ],
   "requires_approval_for": [
     "external-writes",
