@@ -12,18 +12,20 @@ OPS = {"goto", "click", "fill", "press"}
 ASSERTIONS = {
     "status_below", "status_between", "title_nonempty", "title_equals", "h1_present", "h1_equals",
     "text_visible", "locator_visible", "attribute_equals", "url_contains", "axe_no_violations",
-    "no_horizontal_overflow", "no_console_errors",
+    "no_horizontal_overflow", "no_console_errors", "visual_matches",
 }
 ORACLES = {"requirement", "approved_baseline", "standard_invariant", "observed_behavior", "hypothesis"}
 CONFIDENCE = {"high", "medium", "low"}
 PRIORITIES = {"P0", "P1", "P2", "P3"}
 KINDS = {"navigation", "broken_link", "heading", "accessibility", "responsive", "console", "negative",
-         "search", "ui_state", "requirement", "exploratory"}
+         "search", "ui_state", "requirement", "exploratory", "visual"}
 SEVERITIES = {"critical", "high", "medium", "low", "info"}
 KEYS = {"Enter", "Escape", "Tab", "ArrowDown", "ArrowUp"}
 ID_RE = re.compile(r"^[A-Z][A-Z0-9]*-[A-Z0-9-]{1,40}$")
 CASE_FIELDS = {"id", "title", "kind", "domain", "priority", "severity_if_failed", "steps", "assertions", "oracle",
-               "requirement_ids", "source", "target_url", "safety"}
+               "requirement_ids", "source", "target_url", "safety", "scope"}
+SCOPES = {"all", "primary"}  # "primary": run only on the first browser project (browser-independent checks)
+SNAPSHOT_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,100}\.png$")
 
 # JSON schema for agent proposals (strict tool input). Locator / assertion shapes are validated in code.
 LOCATOR_SCHEMA = {"type": "object", "properties": {"role": {"type": "string"}, "name": {"type": "string"}},
@@ -73,6 +75,8 @@ def validate_case(case: dict[str, Any], index: MapIndex) -> list[str]:
     for field, allowed in (("kind", KINDS), ("priority", PRIORITIES), ("severity_if_failed", SEVERITIES)):
         if case.get(field) not in allowed:
             errs.append(f"{cid}: {field} must be one of {sorted(allowed)}")
+    if case.get("scope", "all") not in SCOPES:
+        errs.append(f"{cid}: scope must be one of {sorted(SCOPES)}")
     if not isinstance(case.get("title"), str) or not case["title"].strip():
         errs.append(f"{cid}: title required")
     oracle = case.get("oracle")
@@ -123,6 +127,8 @@ def validate_case(case: dict[str, Any], index: MapIndex) -> list[str]:
             errs.append(f"{cid}: assertion {j} {t} needs string value")
         if t in ("locator_visible", "attribute_equals") and locator_key(a.get("locator")) is None:
             errs.append(f"{cid}: assertion {j} {t} needs a locator")
+        if t == "visual_matches" and (not isinstance(a.get("name"), str) or not SNAPSHOT_RE.match(a["name"])):
+            errs.append(f"{cid}: assertion {j} visual_matches needs a safe snapshot name like store.png")
         if t == "attribute_equals" and not (isinstance(a.get("attribute"), str) and a["attribute"].startswith("aria-")):
             errs.append(f"{cid}: assertion {j} attribute_equals supports aria-* attributes only")
     return errs
@@ -156,4 +162,5 @@ def describe_assertion(a: dict[str, Any]) -> str:
         "axe_no_violations": f"No axe violations with impact {', '.join(a.get('impacts', ['serious', 'critical']))}",
         "no_horizontal_overflow": f"No horizontal overflow at {a.get('width', 375)}px width",
         "no_console_errors": "No console errors during load",
+        "visual_matches": f"Screenshot matches approved baseline {a.get('name')} (max diff ratio {a.get('max_diff_ratio', 0.01)})",
     }[t]

@@ -5,13 +5,16 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import shutil
 import subprocess
 import uuid
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
-from .analyze import analyze, render_markdown
+from .analyze import analyze, compare_runs, render_markdown, site_changes
+from .baselines import origin_key
+from .generate import DESKTOP
 from .design import design, merge_proposals
 from .dsl import MapIndex
 from .generate import execute_suite, validate_suite, write_suite
@@ -139,6 +142,21 @@ class Workflow:
             query = (exp.get("search") or {}).get("query")
             if query and query not in policy.setdefault("search_queries", []):
                 policy["search_queries"].append(query)
+        browsers = req.get("browsers") or ["chromium"]
+        unknown = [b for b in browsers if b not in DESKTOP]
+        if unknown:
+            raise StageBlocked(f"unsupported browsers {unknown}; choose from {sorted(DESKTOP)}")
+        devices = req.get("devices") or []
+        if devices:
+            known = json.loads(subprocess.run(["node", "-e", "console.log(JSON.stringify(Object.keys(require('@playwright/test').devices)))"],
+                                              cwd=ROOT, capture_output=True, text=True, timeout=60).stdout or "[]")
+            missing = [d for d in devices if d not in known]
+            if missing:
+                raise StageBlocked(f"unknown device profiles {missing}; see Playwright device names (e.g. 'iPhone 13', 'Pixel 7')")
+        policy["matrix"] = {"browsers": browsers, "devices": devices}
+        if req.get("visual"):
+            policy["baseline_key"] = origin_key(origin)
+            policy["visual"] = {"max_diff_ratio": float(req.get("visual_threshold", 0.001))}
         _write_json(self.dir / "policy.json", policy)
         return ["policy.json"] + (["expectations.json"] if req.get("expectations") else [])
 
@@ -155,13 +173,28 @@ class Workflow:
             raise StageBlocked(f"exploration blocked: {website_map.get('error') or 'no reachable pages'}")
         return ["website-map.json"]
 
+    def _base(self) -> Path | None:
+        base = self.request.get("regression_of")
+        return self.dir.parent / base if base else None
+
     def stage_design(self):
+        if self._base():  # regression: reuse the base run's exact cases, optionally narrowed by changed files
+            shutil.copy2(self._base() / "test-cases.json", self.dir / "test-cases.json")
+            from .ci import select_cases
+            sel_in = self.request.get("selection_input")
+            selection = select_cases(_read_json(self.dir / "test-cases.json"), sel_in["changed_files"] if sel_in else None,
+                                     sel_in["impact_map"] if sel_in else None)
+            _write_json(self.dir / "selection.json", selection)
+            return ["test-cases.json", "selection.json"]
         exp_path = self.dir / "expectations.json"
-        cases = design(_read_json(self.dir / "website-map.json"), _read_json(exp_path) if exp_path.exists() else None)
+        cases = design(_read_json(self.dir / "website-map.json"), _read_json(exp_path) if exp_path.exists() else None,
+                       _read_json(self.dir / "policy.json").get("visual"))
         _write_json(self.dir / "test-cases.json", cases)
         return ["test-cases.json"]
 
     def stage_agent_design(self):
+        if self._base():
+            return ["test-cases.json"]  # regression reuses the base suite unchanged
         result = self._run_agent("frontend-testing-agent",
                                  "Review website-map.json and the deterministic test-cases.json. Propose up to 10 additional "
                                  "read-only test cases for user journeys or UI states they miss, using propose_test_cases. "
@@ -176,6 +209,11 @@ class Workflow:
         return ["test-cases.json", f"agents/frontend-testing-agent/frontend-testing-agent.result.json"] if result else ["test-cases.json"]
 
     def stage_generate(self):
+        if self._base():  # regression: reuse the base run's exact, checksummed suite
+            (self.dir / "suite").mkdir(exist_ok=True)
+            for name in ("stlc.spec.mjs", "playwright.config.mjs", "test-manifest.json"):
+                shutil.copy2(self._base() / "suite" / name, self.dir / "suite" / name)
+            return ["suite/stlc.spec.mjs", "suite/test-manifest.json"]
         write_suite(self.dir / "suite", _read_json(self.dir / "test-cases.json"), _read_json(self.dir / "policy.json"))
         return ["suite/stlc.spec.mjs", "suite/test-manifest.json"]
 
@@ -188,7 +226,9 @@ class Workflow:
         return ["suite-validation.json"]
 
     def stage_execute(self):
-        results = execute_suite(self.dir / "suite", self.request["run_id"])
+        selection = _read_json(self.dir / "selection.json") if (self.dir / "selection.json").exists() else None
+        results = execute_suite(self.dir / "suite", self.request["run_id"],
+                                select=selection["selected"] if selection and selection["mode"] == "targeted" else None)
         _write_json(self.dir / "execution-results.json", results)
         if results["status"] == "blocked":
             raise StageBlocked(results.get("error", "execution blocked"))
@@ -206,8 +246,21 @@ class Workflow:
                               "execution_results": "execution-results.json", "defects": "defects.json", "evidence": "evidence/"}}
 
     def stage_analyze(self):
-        defects, report = analyze(_read_json(self.dir / "test-cases.json"), _read_json(self.dir / "execution-results.json"),
+        cases = _read_json(self.dir / "test-cases.json")
+        selection = _read_json(self.dir / "selection.json") if (self.dir / "selection.json").exists() else None
+        base_exec = _read_json(self._base() / "execution-results.json") if self._base() else None
+        if selection and selection["mode"] == "targeted":  # judge only what was selected; the rest was intentionally not run
+            chosen = set(selection["selected"])
+            cases = {**cases, "cases": [c for c in cases["cases"] if c["id"] in chosen]}
+            base_exec = {**base_exec, "cases": [r for r in base_exec["cases"] if r["case_id"] in chosen]}
+        defects, report = analyze(cases, _read_json(self.dir / "execution-results.json"),
                                   _read_json(self.dir / "website-map.json"), self._run_meta(), self.request.get("gate"))
+        if selection:
+            report["selection"] = selection
+        if self._base():
+            report["regression"] = {"base_run": self.request["regression_of"],
+                                    **compare_runs(base_exec, _read_json(self.dir / "execution-results.json")),
+                                    "site_changes": site_changes(_read_json(self._base() / "website-map.json"), _read_json(self.dir / "website-map.json"))}
         _write_json(self.dir / "defects.json", defects)
         _write_json(self.dir / "analysis.json", report)
         return ["defects.json", "analysis.json"]

@@ -1,0 +1,125 @@
+name: STLC website check
+
+# Reusable workflow: call it from an application repository (see docs/ci-integration.md), or run it manually here.
+# All inputs reach the shell through environment variables, never through ${{ }} interpolation inside scripts.
+on:
+  workflow_call:
+    inputs:
+      url: { description: Target URL (must be an authorized test environment), required: true, type: string }
+      allow_origin: { description: Exact authorized origin, e.g. https://staging.example.com, required: true, type: string }
+      allow_dependency_origins: { description: Space-separated extra origins for GET subresources (API, CDN), required: false, type: string, default: "" }
+      browsers: { required: false, type: string, default: chromium }
+      fail_on: { description: Confirmed-defect severities that fail the gate, required: false, type: string, default: "critical,high" }
+      fail_on_inconclusive: { description: Fail the job when the gate is inconclusive, required: false, type: boolean, default: true }
+      base_bundle_path: { description: Path in the caller repo to an export-run bundle (enables regression mode), required: false, type: string, default: "" }
+      impact_map_path: { description: Path in the caller repo to an impact map (enables targeted PR runs), required: false, type: string, default: "" }
+      expectations_path: { description: Path in the caller repo to an expectations file, required: false, type: string, default: "" }
+      stlc_repository: { required: false, type: string, default: PrashSingh95/STLC-agentic-system- }
+      stlc_ref: { required: false, type: string, default: main }
+  workflow_dispatch:
+    inputs:
+      url: { description: Target URL, required: true, type: string }
+      allow_origin: { description: Exact authorized origin, required: true, type: string }
+      browsers: { required: false, type: string, default: chromium }
+      fail_on: { required: false, type: string, default: "critical,high" }
+
+permissions:
+  contents: read
+
+concurrency:
+  # A newer commit on the same PR/branch cancels the older in-progress check (supersession on hosted runners).
+  group: stlc-website-${{ github.repository }}-${{ github.event.pull_request.number || github.ref }}-${{ inputs.url }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      STLC_URL: ${{ inputs.url }}
+      STLC_ALLOW_ORIGIN: ${{ inputs.allow_origin }}
+      STLC_DEP_ORIGINS: ${{ inputs.allow_dependency_origins }}
+      STLC_BROWSERS: ${{ inputs.browsers }}
+      STLC_FAIL_ON: ${{ inputs.fail_on }}
+      STLC_FAIL_ON_INCONCLUSIVE: ${{ github.event_name == 'workflow_dispatch' || inputs.fail_on_inconclusive }}
+      STLC_BASE_BUNDLE: ${{ inputs.base_bundle_path }}
+      STLC_IMPACT_MAP: ${{ inputs.impact_map_path }}
+      STLC_EXPECTATIONS: ${{ inputs.expectations_path }}
+      EVENT_NAME: ${{ github.event_name }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      REPO: ${{ github.repository }}
+      REF: ${{ github.ref }}
+    steps:
+      - name: Check out the application repository (bundles, impact map, expectations, diff)
+        if: github.event_name != 'workflow_dispatch'
+        uses: actions/checkout@v4
+        with:
+          path: app
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out the STLC system
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.event_name == 'workflow_dispatch' && github.repository || inputs.stlc_repository }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.ref || inputs.stlc_ref }}
+          path: stlc
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install STLC dependencies and browsers
+        working-directory: stlc
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps $(echo "$STLC_BROWSERS" | tr ',' ' ')
+      - name: Run the STLC check
+        id: stlc
+        working-directory: stlc
+        run: |
+          set +e
+          case "$EVENT_NAME" in
+            pull_request|pull_request_target) EVENT=pull_request ;;
+            push) EVENT=push ;;
+            schedule) EVENT=schedule ;;
+            *) EVENT=manual ;;
+          esac
+          args=(ci --event "$EVENT" --url "$STLC_URL" --allow-origin "$STLC_ALLOW_ORIGIN" --sha "$HEAD_SHA" --ref "$REF"
+                --repo "$REPO" --browsers "$STLC_BROWSERS" --fail-on "$STLC_FAIL_ON")
+          for o in $STLC_DEP_ORIGINS; do args+=(--allow-dependency-origin "$o"); done
+          [ -n "$PR_NUMBER" ] && args+=(--pr "$PR_NUMBER")
+          [ -n "$STLC_BASE_BUNDLE" ] && args+=(--base-bundle "$GITHUB_WORKSPACE/app/$STLC_BASE_BUNDLE")
+          [ -n "$STLC_EXPECTATIONS" ] && args+=(--expectations "$GITHUB_WORKSPACE/app/$STLC_EXPECTATIONS")
+          if [ -n "$STLC_IMPACT_MAP" ] && [ -n "$PR_BASE_SHA" ]; then
+            git -C "$GITHUB_WORKSPACE/app" diff --name-only "$PR_BASE_SHA" "$HEAD_SHA" > "$RUNNER_TEMP/changed-files.txt"
+            args+=(--impact-map "$GITHUB_WORKSPACE/app/$STLC_IMPACT_MAP" --changed-files "$RUNNER_TEMP/changed-files.txt")
+          fi
+          python3 scripts/stlc_workflow.py "${args[@]}"
+          code=$?
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          exit 0
+      - name: Upload run artifacts (reports, screenshots, traces)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stlc-website-check
+          path: |
+            stlc/artifacts/workflow-runs/
+            !stlc/artifacts/workflow-runs/**/trace.zip
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Apply the quality gate
+        env:
+          CODE: ${{ steps.stlc.outputs.exit_code }}
+        run: |
+          case "$CODE" in
+            0) echo "Quality gate passed." ;;
+            1) echo "::error::STLC quality gate failed (blocking confirmed defects). See the job summary and artifacts."; exit 1 ;;
+            2) if [ "$STLC_FAIL_ON_INCONCLUSIVE" = "true" ]; then echo "::error::STLC result inconclusive/blocked."; exit 1;
+               else echo "::warning::STLC result inconclusive/blocked (not failing the job by configuration)."; fi ;;
+            *) echo "::error::STLC workflow error (exit $CODE)."; exit 1 ;;
+          esac

@@ -10,10 +10,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from pipeline.analyze import analyze  # noqa: E402
-from pipeline.design import design, merge_proposals  # noqa: E402
-from pipeline.dsl import MapIndex, validate_case  # noqa: E402
-from pipeline.generate import render_suite  # noqa: E402
+from pipeline import baselines  # noqa: E402
+from pipeline.analyze import analyze, compare_runs, site_changes  # noqa: E402
+from pipeline.design import design, merge_proposals, snapshot_name  # noqa: E402
+from pipeline.dsl import SNAPSHOT_RE, MapIndex, validate_case  # noqa: E402
+from pipeline.generate import projects_for, render_suite  # noqa: E402
 from pipeline.workflow import Workflow  # noqa: E402
 from runtime.tools import RunContext, ToolError, propose_test_cases  # noqa: E402
 
@@ -184,6 +185,84 @@ class ProposalToolTests(unittest.TestCase):
             self.assertEqual([c["id"] for c in stored["cases"]], ["AGT-001"])
             with self.assertRaises(ToolError):
                 propose_test_cases(ctx, {"cases": [case(id=f"AGT-1{i:02d}") for i in range(11)]})
+
+
+class Phase4Tests(unittest.TestCase):
+    def test_projects_primary_first_and_devices_named(self):
+        self.assertEqual(projects_for(None), [{"name": "chromium", "device": "Desktop Chrome"}])
+        ps = projects_for({"browsers": ["webkit", "firefox"], "devices": ["iPhone 13"]})
+        self.assertEqual([p["name"] for p in ps], ["webkit", "firefox", "device-iphone-13"])
+
+    def test_config_renders_projects_and_baseline_template(self):
+        tc = {"cases": [case(scope="primary")]}
+        spec, config = render_suite(tc, [O], [], 5000, {"browsers": ["chromium", "firefox"]}, "http_127_0_0_1_8086")
+        self.assertIn('{ name: "firefox", use: { ...devices["Desktop Firefox"] } }', config)
+        self.assertIn("process.env.STLC_BASELINE_ROOT", config)
+        # portable: no machine-specific paths, packages imported by name
+        for text in (spec, config):
+            self.assertNotIn(str(ROOT), text)
+            self.assertNotIn("file://", text)
+        self.assertIn("from '@playwright/test'", spec)
+        self.assertIn("updateSnapshots: 'none'", config)
+        self.assertIn("'primary-project-only'", spec)
+
+    def test_snapshot_names_are_stable_and_safe(self):
+        for url in [f"{O}/", f"{O}/products/notebook", f"{O}/search?q=a b&x=<script>"]:
+            name = snapshot_name(url)
+            self.assertRegex(name, SNAPSHOT_RE)
+            self.assertNotIn("_", name)
+            self.assertEqual(name, snapshot_name(url))
+        self.assertNotEqual(snapshot_name(f"{O}/search?q=a"), snapshot_name(f"{O}/search?q=b"))
+
+    def test_visual_cases_use_approved_baseline_oracle(self):
+        cases = design(site_map(), None, {"max_diff_ratio": 0.001})["cases"]
+        vis = [c for c in cases if c["kind"] == "visual"]
+        self.assertEqual(len(vis), 2)
+        self.assertTrue(all(c["oracle"]["type"] == "approved_baseline" for c in vis))
+        self.assertFalse([c for c in design(site_map())["cases"] if c["kind"] == "visual"])
+
+    def test_compare_runs_and_site_changes(self):
+        base = {"cases": [{"case_id": "A", "project": "chromium", "status": "passed"}, {"case_id": "B", "project": "chromium", "status": "failed"},
+                          {"case_id": "C", "project": "chromium", "status": "failed"}, {"case_id": "X", "project": "webkit", "status": "skipped", "skip_reason": "primary-project-only"}]}
+        cur = {"cases": [{"case_id": "A", "project": "chromium", "status": "failed"}, {"case_id": "B", "project": "chromium", "status": "passed"},
+                         {"case_id": "C", "project": "chromium", "status": "failed"}]}
+        diff = compare_runs(base, cur)
+        self.assertEqual((diff["new_failures"], diff["fixed"], diff["still_failing"], diff["not_comparable"]),
+                         (["A [chromium]"], ["B [chromium]"], ["C [chromium]"], []))
+        m2 = site_map()
+        m2["states"][0]["http_status"] = 500
+        m2["states"].pop(1)
+        sc = site_changes(site_map(), m2)
+        self.assertEqual(sc["removed_pages"], [f"{O}/help"])
+        self.assertEqual(sc["status_changed"], [f"{O}/store: 200 -> 500"])
+
+    def test_baseline_approval_copies_and_logs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "run"
+            (run / "visual" / "proposed" / "chromium").mkdir(parents=True)
+            (run / "visual" / "proposed" / "chromium" / "store.png").write_bytes(b"png")
+            (run / "visual" / "proposed" / "chromium" / "help.png").write_bytes(b"png2")
+            store = Path(tmp) / "store"
+            self.assertEqual(baselines.available(O, store), {})
+            approved = baselines.approve(run, O, names=["store.png"], approver="qa", root=store)
+            self.assertEqual([a["name"] for a in approved], ["store.png"])
+            self.assertEqual(baselines.available(O, store), {"chromium": ["store.png"]})
+            log = json.loads((baselines.store_dir(O, store) / "approvals.json").read_text())
+            self.assertEqual(log[0]["approver"], "qa")
+
+    def test_browser_specific_failure_is_labeled(self):
+        cases = design(site_map())
+        nav = next(c for c in cases["cases"] if c["kind"] == "navigation")
+        execution = {"cases": [{"case_id": c["id"], "project": p, "status": "passed", "attempts": [], "evidence": []}
+                               for c in cases["cases"] for p in ("chromium", "webkit") if c["id"] != nav["id"]]}
+        fail = [{"status": "failed", "duration_ms": 1, "error": "expect(x) Received: 500"}] * 2
+        execution["cases"] += [{"case_id": nav["id"], "project": "chromium", "status": "passed", "attempts": [], "evidence": []},
+                               {"case_id": nav["id"], "project": "webkit", "status": "failed", "attempts": fail, "evidence": []}]
+        defects, report = analyze(cases, execution, site_map(), {"run_id": "r"})
+        d = defects["defects"][0]
+        self.assertEqual((d["projects"], d["browser_scope"]), (["webkit"], "browser-specific"))
+        self.assertIn("[webkit only]", d["title"])
+        self.assertEqual(report["matrix"]["per_project"]["webkit"]["failed"], 1)
 
 
 class WorkflowStateTests(unittest.TestCase):
