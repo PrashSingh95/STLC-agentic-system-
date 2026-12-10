@@ -6,6 +6,7 @@ requirements can produce confirmed failures; observed behavior only seeds a regr
 from __future__ import annotations
 
 import hashlib
+import re
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
@@ -21,16 +22,26 @@ def _path(url: str) -> str:
     return p.path + (f"?{p.query}" if p.query else "")
 
 
-def design(website_map: dict[str, Any], expectations: dict[str, Any] | None = None) -> dict[str, Any]:
+def snapshot_name(url: str) -> str:
+    """Stable, filesystem-safe screenshot name for a page (same across runs, so baselines can be reused)."""
+    p = urlparse(url)
+    # Hyphens only: Playwright normalizes other separators in snapshot names, which would break baseline lookup.
+    slug = re.sub(r"[^a-z0-9]+", "-", (p.path.strip("/") or "home").lower()).strip("-") or "home"
+    if p.query:
+        slug += "-q" + hashlib.sha256(p.query.encode()).hexdigest()[:8]
+    return f"{slug[:90]}.png"
+
+
+def design(website_map: dict[str, Any], expectations: dict[str, Any] | None = None, visual: dict[str, Any] | None = None) -> dict[str, Any]:
     origin = website_map["target"]["origin"]
     pages = _page_states(website_map)
     ok_pages = [s for s in pages if (s.get("http_status") or 0) < 400]
     cases: list[dict[str, Any]] = []
     n = {"c": 0}
 
-    def add(kind, prefix, title, url, steps, assertions, oracle, priority, severity, requirement_ids=()):
+    def add(kind, prefix, title, url, steps, assertions, oracle, priority, severity, requirement_ids=(), scope="all"):
         n["c"] += 1
-        cases.append({"id": f"{prefix}-{n['c']:03d}", "title": title, "kind": kind, "domain": "frontend",
+        cases.append({"scope": scope, "id": f"{prefix}-{n['c']:03d}", "title": title, "kind": kind, "domain": "frontend",
                       "priority": priority, "severity_if_failed": severity, "target_url": url,
                       "steps": steps, "assertions": assertions, "oracle": oracle,
                       "requirement_ids": list(requirement_ids), "source": "deterministic_designer",
@@ -46,7 +57,12 @@ def design(website_map: dict[str, Any], expectations: dict[str, Any] | None = No
         add("heading", "H1", f"{p} has a primary heading", url, go, [{"type": "h1_present"}],
             inv("wcag-2.4.6-headings-best-practice", "medium"), "P3", "low")
         add("accessibility", "A11Y", f"{p} has no serious/critical axe violations", url, go,
-            [{"type": "axe_no_violations", "impacts": ["serious", "critical"]}], inv("axe-core wcag2a/2aa/21a/21aa"), "P2", "medium")
+            [{"type": "axe_no_violations", "impacts": ["serious", "critical"]}], inv("axe-core wcag2a/2aa/21a/21aa"), "P2", "medium",
+            scope="primary")
+        if visual is not None:
+            add("visual", "VIS", f"{p} matches its approved visual baseline", url, go,
+                [{"type": "visual_matches", "name": snapshot_name(url), "max_diff_ratio": float(visual.get("max_diff_ratio", 0.001))}],
+                {"type": "approved_baseline", "ref": f"baseline:{snapshot_name(url)}", "confidence": "high"}, "P2", "medium")
         add("responsive", "RESP", f"{p} has no horizontal overflow at 375px", url, go,
             [{"type": "no_horizontal_overflow", "width": 375}], inv("responsive-no-horizontal-scroll"), "P2", "medium")
         add("console", "CONS", f"{p} loads without console errors", url, go, [{"type": "no_console_errors"}],

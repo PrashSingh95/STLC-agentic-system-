@@ -74,24 +74,31 @@ def analyze(test_cases: dict[str, Any], execution: dict[str, Any], website_map: 
             gate_policy: dict[str, Any] | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
     gate_policy = {**DEFAULT_GATE, **(gate_policy or {})}
     cases = {c["id"]: c for c in test_cases["cases"]}
-    results = {r["case_id"]: r for r in execution.get("cases", [])}
+    # Results are per (case, browser project). Cases skipped because they run only on the primary project are not executions.
+    results = [r for r in execution.get("cases", []) if r.get("skip_reason") != "primary-project-only"]
+    projects = sorted({r.get("project", "default") for r in results})
     defects: dict[str, dict[str, Any]] = {}
     other: list[dict[str, Any]] = []
-    for case_id, result in results.items():
+    for result in results:
+        case_id, project = result["case_id"], result.get("project", "default")
         if result["status"] in ("passed", "skipped") or case_id not in cases:
             continue
         case = cases[case_id]
         error = next((a["error"] for a in reversed(result.get("attempts", [])) if a.get("error")), "")
         classification, repro = _classify(case, result)
-        entry_common = {"case_id": case_id, "classification": classification, "reproducibility": repro, "error": error[:1500]}
+        entry_common = {"case_id": case_id, "project": project, "classification": classification, "reproducibility": repro, "error": error[:1500]}
         if classification not in ("confirmed_defect", "suspected_defect"):
             other.append({**entry_common, "title": case["title"], "kind": case["kind"], "evidence": result.get("evidence", [])})
             continue
         fp = _fingerprint(case, _detail(case, error))
         if fp in defects:
-            defects[fp]["occurrences"].append({"case_id": case_id, "url": case.get("target_url")})
-            if len(defects[fp]["occurrences"]) == 2:
-                defects[fp]["title"] += " (and other pages)"
+            d = defects[fp]
+            if case.get("target_url") not in {o["url"] for o in d["occurrences"]} and " (and other pages)" not in d["title"]:
+                d["title"] += " (and other pages)"
+            d["occurrences"].append({"case_id": case_id, "url": case.get("target_url"), "project": project})
+            if project not in d["projects"]:
+                d["projects"].append(project)
+                d["evidence"] += result.get("evidence", [])[:4]
             continue
         defects[fp] = {
             "defect_id": f"DEF-{fp[:8]}",
@@ -105,7 +112,7 @@ def analyze(test_cases: dict[str, Any], execution: dict[str, Any], website_map: 
             "requirement_ids": case.get("requirement_ids", []),
             "oracle": case["oracle"],
             "target": {"url": case.get("target_url"), "run_timestamp": run_meta.get("started_at"),
-                       "browser": run_meta.get("browser"), "viewport": run_meta.get("viewport"),
+                       "browser": project if len(projects) > 1 else run_meta.get("browser"), "viewport": run_meta.get("viewport"),
                        "commit": run_meta.get("commit", "not_applicable"), "build": run_meta.get("build", "not_applicable")},
             "preconditions": ["Fresh browser context, unauthenticated", "Requests restricted to the authorized origin(s)"],
             "reproduction_steps": describe_steps(case),
@@ -114,12 +121,22 @@ def analyze(test_cases: dict[str, Any], execution: dict[str, Any], website_map: 
             "reproducibility": repro,
             "evidence": result.get("evidence", []),
             "root_cause": {"hypothesis": None, "confidence": "not_analyzed"},
-            "occurrences": [{"case_id": case_id, "url": case.get("target_url")}],
+            "occurrences": [{"case_id": case_id, "url": case.get("target_url"), "project": project}],
+            "projects": [project],
         }
 
+    for d in defects.values():
+        if len(projects) > 1:
+            applicable = sorted({r.get("project") for r in results if r["case_id"] in {o["case_id"] for o in d["occurrences"]}})
+            d["browser_scope"] = "all tested browsers" if set(d["projects"]) >= set(applicable) else "browser-specific"
+            if d["browser_scope"] == "browser-specific":
+                d["title"] += f" [{', '.join(sorted(d['projects']))} only]"
     defect_list = sorted(defects.values(), key=lambda d: (["critical", "high", "medium", "low", "info"].index(d["severity"]), d["defect_id"]))
-    counts = {s: sum(1 for r in results.values() if r["status"] == s) for s in ("passed", "failed", "flaky", "blocked", "skipped")}
+    counts = {s: sum(1 for r in results if r["status"] == s) for s in ("passed", "failed", "flaky", "blocked", "skipped")}
     counts["inconclusive"] = sum(1 for o in other if o["classification"] == "inconclusive_drift")
+    counts["visual_pending_approval"] = sum(1 for r in results if r.get("skip_reason") == "visual-baseline-proposed")
+    per_project = {p: {s: sum(1 for r in results if r.get("project", "default") == p and r["status"] == s)
+                       for s in ("passed", "failed", "flaky", "blocked", "skipped")} for p in projects}
 
     reasons, decision = [], "pass"
     blocking = [d for d in defect_list if d["classification"] == "confirmed_defect" and d["severity"] in gate_policy["fail_on_confirmed_severities"]]
@@ -127,7 +144,10 @@ def analyze(test_cases: dict[str, Any], execution: dict[str, Any], website_map: 
         decision = "fail"
         reasons.append(f"{len(blocking)} confirmed defect(s) at severity {'/'.join(gate_policy['fail_on_confirmed_severities'])}")
     mandatory = [c for c in test_cases["cases"] if c["kind"] in gate_policy["mandatory_kinds"]]
-    blocked_mandatory = [c["id"] for c in mandatory if results.get(c["id"], {}).get("status") in (None, "blocked")]
+    status_by_case: dict[str, list[str]] = {}
+    for r in results:
+        status_by_case.setdefault(r["case_id"], []).append(r["status"])
+    blocked_mandatory = [c["id"] for c in mandatory if not status_by_case.get(c["id"]) or "blocked" in status_by_case[c["id"]]]
     if not results:
         decision, reasons = "inconclusive", reasons + ["no test cases executed"]
     if blocked_mandatory and decision != "fail":
@@ -153,6 +173,7 @@ def analyze(test_cases: dict[str, Any], execution: dict[str, Any], website_map: 
         "exploration": {"status": website_map.get("status"), **{k: v for k, v in website_map.get("coverage", {}).items() if k != "limitations"},
                         "states_total": len(website_map.get("states", [])), "broken_links": len(website_map.get("broken_links", [])),
                         "blocked_requests": len(website_map.get("blocked_requests", []))},
+        "matrix": {"projects": projects, "per_project": per_project},
         "tests": {"designed": len(test_cases["cases"]), "executed": len(results), **counts,
                   "by_oracle": _count_by(test_cases["cases"], lambda c: c["oracle"]["type"]),
                   "by_kind": _count_by(test_cases["cases"], lambda c: c["kind"]),
@@ -171,6 +192,29 @@ def analyze(test_cases: dict[str, Any], execution: dict[str, Any], website_map: 
         "artifacts": run_meta.get("artifacts", {}),
     }
     return defects_doc, report
+
+
+def compare_runs(base: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
+    """Regression comparison of two executions of the same suite, keyed by (case, browser project)."""
+    key = lambda r: (r["case_id"], r.get("project", "default"))
+    bad = {"failed", "blocked"}
+    b = {key(r): r["status"] for r in base.get("cases", []) if r.get("skip_reason") != "primary-project-only"}
+    c = {key(r): r["status"] for r in current.get("cases", []) if r.get("skip_reason") != "primary-project-only"}
+    fmt = lambda k: f"{k[0]} [{k[1]}]"
+    return {
+        "new_failures": sorted(fmt(k) for k in c if c[k] in bad and b.get(k) not in bad),
+        "fixed": sorted(fmt(k) for k in c if b.get(k) in bad and c[k] == "passed"),
+        "still_failing": sorted(fmt(k) for k in c if c[k] in bad and b.get(k) in bad),
+        "newly_flaky": sorted(fmt(k) for k in c if c[k] == "flaky" and b.get(k) != "flaky"),
+        "not_comparable": sorted(fmt(k) for k in set(b) ^ set(c)),
+    }
+
+
+def site_changes(base_map: dict[str, Any], current_map: dict[str, Any]) -> dict[str, Any]:
+    pages = lambda m: {s["url"]: s.get("http_status") for s in m.get("states", []) if s.get("kind") == "page"}
+    b, c = pages(base_map), pages(current_map)
+    return {"added_pages": sorted(set(c) - set(b)), "removed_pages": sorted(set(b) - set(c)),
+            "status_changed": sorted(f"{u}: {b[u]} -> {c[u]}" for u in set(b) & set(c) if b[u] != c[u])}
 
 
 def _blocked_origins(website_map: dict[str, Any]) -> dict[str, int]:
@@ -210,8 +254,27 @@ def render_markdown(report: dict[str, Any], defects: dict[str, Any]) -> str:
              f"Run `{report['run_id']}` · browser {report['run'].get('browser')} · viewport {report['run'].get('viewport')} · "
              f"{report['run']['authentication_state']}", "",
              "| Explored pages | UI states | Designed | Passed | Failed | Flaky | Blocked |", "|---|---|---|---|---|---|---|",
-             f"| {report['exploration'].get('pages_explored')} | {report['exploration'].get('ui_states')} | {t['designed']} | {t['passed']} | {t['failed']} | {t['flaky']} | {t['blocked']} |", "",
-             "## Defects", ""]
+             f"| {report['exploration'].get('pages_explored')} | {report['exploration'].get('ui_states')} | {t['designed']} | {t['passed']} | {t['failed']} | {t['flaky']} | {t['blocked']} |", ""]
+    matrix = report.get("matrix", {})
+    if len(matrix.get("projects", [])) > 1:
+        lines += ["| Browser / device | Passed | Failed | Flaky | Blocked |", "|---|---|---|---|---|"]
+        lines += [f"| {p} | {c['passed']} | {c['failed']} | {c['flaky']} | {c['blocked']} |" for p, c in matrix["per_project"].items()] + [""]
+    if t.get("visual_pending_approval"):
+        lines += [f"**Visual baselines:** {t['visual_pending_approval']} screenshot(s) proposed and awaiting approval "
+                  f"(`python3 scripts/stlc_workflow.py approve-baseline {report['run_id']}`). Visual checks are not counted as passed until approved.", ""]
+    sel = report.get("selection")
+    if sel:
+        lines += [f"**Test selection: {sel['mode']}** — {sel['reason']}; {len(sel['selected'])} of {sel['total']} cases run"
+                  + (f" (routes: {', '.join(sel.get('routes', []))})" if sel.get("routes") else ""), ""]
+    reg = report.get("regression")
+    if reg:
+        lines += [f"## Regression vs `{reg['base_run']}`", "",
+                  f"New failures: {len(reg['new_failures'])} · fixed: {len(reg['fixed'])} · still failing: {len(reg['still_failing'])} · newly flaky: {len(reg['newly_flaky'])}", ""]
+        lines += [f"- NEW: {x}" for x in reg["new_failures"][:30]] + [f"- FIXED: {x}" for x in reg["fixed"][:30]]
+        sc = reg["site_changes"]
+        lines += ["", f"Site changes since base: {len(sc['added_pages'])} page(s) added, {len(sc['removed_pages'])} removed, "
+                      f"{len(sc['status_changed'])} status change(s)"] + [f"- {x}" for x in (sc["status_changed"] + sc["added_pages"] + sc["removed_pages"])[:20]] + [""]
+    lines += ["## Defects", ""]
     if not defects["defects"]:
         lines.append("None.")
     for d in defects["defects"]:
@@ -219,6 +282,6 @@ def render_markdown(report: dict[str, Any], defects: dict[str, Any]) -> str:
                   "Steps: " + " → ".join(d["reproduction_steps"]), "", "Expected: " + "; ".join(d["expected"]), "",
                   f"Actual: {d.get('actual_summary') or 'see defects.json'}", "",
                   f"Oracle: {d['oracle']['type']} ({d['oracle']['ref']}) · reproducibility: {d['reproducibility']} · "
-                  f"occurrences: {len(d['occurrences'])} · evidence: {', '.join(_key_evidence(d['evidence'])) or 'none'}", ""]
+                  f"occurrences: {len(d['occurrences'])} · browsers: {', '.join(d.get('projects', []))} · evidence: {', '.join(_key_evidence(d['evidence'])) or 'none'}", ""]
     lines += ["## Coverage gaps", ""] + [f"- {gap}" for gap in report["coverage_gaps"]]
     return "\n".join(lines) + "\n"

@@ -1,0 +1,12 @@
+{
+  "rules": [
+    { "files": ["src/app/category/**", "src/app/categories/**"], "routes": ["/category", "/categories"] },
+    { "files": ["src/app/products/**", "src/components/ProductCard*"], "routes": ["/products"] },
+    { "files": ["src/app/cart/**"], "routes": ["/cart"] },
+    { "files": ["src/components/Header*", "src/components/Footer*", "src/app/layout.*", "src/styles/**"], "routes": ["/"] },
+    { "files": ["docs/**", "*.md"], "routes": [] }
+  ],
+  "always_routes": ["/"],
+  "always_kinds": ["negative"],
+  "unmatched_files": "full"
+}

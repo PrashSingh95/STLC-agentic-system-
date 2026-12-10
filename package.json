@@ -18,7 +18,8 @@
     "agent": "python3 scripts/stlc_agent.py",
     "stlc": "python3 scripts/stlc_workflow.py",
     "test:pipeline": "python3 -m unittest tests/test_pipeline.py",
-    "fixture:start": "node examples/website-fixture/server.mjs"
+    "fixture:start": "node examples/website-fixture/server.mjs",
+    "test:ci": "python3 -m unittest tests/test_ci.py"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",

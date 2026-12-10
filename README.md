@@ -54,9 +54,37 @@ Stages, each checkpointed in `artifacts/workflow-runs/<run_id>/run-state.json`:
 | agent_review | `agents/test-report-agent/…` | Optional (`--agents`): agent checks each defect against its screenshots; advisory only |
 | report | `test-report.json`, `test-report.md` | Counts, defects with reproduction steps and evidence, coverage gaps, deterministic quality gate (`pass` / `fail` / `inconclusive`) |
 
-Useful options: `--expectations FILE` (independent expected titles/headings/search results; turns checks into requirement-backed cases), `--search-query TEXT`, `--allow-dependency-origin ORIGIN` (the app's own API or CDN on another origin; blocked requests are listed in the report), `--max-pages`, `--budget-minutes`, `--agents`. Exit codes: 0 gate pass, 1 gate fail, 2 inconclusive/blocked/cancelled, 3 workflow error.
+Useful options: `--fail-on critical,high` (gate severities), `--expectations FILE` (independent expected titles/headings/search results; turns checks into requirement-backed cases), `--search-query TEXT`, `--allow-dependency-origin ORIGIN` (the app's own API or CDN on another origin; blocked requests are listed in the report), `--max-pages`, `--budget-minutes`, `--agents`. Exit codes: 0 gate pass, 1 gate fail, 2 inconclusive/blocked/cancelled, 3 workflow error.
 
-Safety: GET/HEAD only, no form submission except approved GET search, no clicks on controls that could change state, off-origin redirects blocked, auth-required pages reported as gaps. Not covered: logged-in areas, transactional journeys, visual baselines, cross-browser matrix.
+**Browsers, visual baselines and regression**
+
+```sh
+# Run on several engines and an emulated phone; checks that do not depend on the engine (axe) run once on the first browser
+python3 scripts/stlc_workflow.py start --url URL --allow-origin ORIGIN --browsers chromium,firefox,webkit --device "iPhone 13"
+
+# Visual checks: the first run only proposes screenshots; approving them is an explicit, logged human step
+python3 scripts/stlc_workflow.py start --url URL --allow-origin ORIGIN --visual
+python3 scripts/stlc_workflow.py approve-baseline <run_id> --approver you --note "release 1.4 look"
+python3 scripts/stlc_workflow.py baselines --origin ORIGIN
+
+# Regression: replay the base run's exact suite against today's site; reports new failures, fixes and site changes
+python3 scripts/stlc_workflow.py regress <base_run_id>
+```
+
+Approved baselines live in `artifacts/baselines/<origin>/<browser>/` with an `approvals.json` audit log; set `STLC_BASELINES_DIR` to keep them elsewhere. A screenshot that differs from its approved baseline by more than `--visual-threshold` (default 0.1% of pixels) is reported as a visual defect with expected, actual and diff images; if the change is intended, approve the new screenshots. Defects list the browsers they occur in and are marked browser-specific when they do not occur everywhere.
+
+**CI and continuous testing** — see [docs/ci-integration.md](docs/ci-integration.md)
+
+```sh
+python3 scripts/stlc_workflow.py export-run <run_id> --out .stlc/base-run      # portable, checksummed baseline suite
+python3 scripts/stlc_workflow.py ci --event pull_request --pr 42 --sha <sha> \
+  --url https://staging.example.com/ --allow-origin https://staging.example.com \
+  --base-bundle .stlc/base-run --changed-files changed.txt --impact-map .stlc/impact-map.json --fail-on critical,high
+```
+
+`ci` records the commit, reuses the earlier result for a repeated event, cancels an older unfinished run when a PR gets a new commit, replays the bundle's exact suite (narrowed to routes affected by the changed files when an impact map is given; anything unmapped runs everything), and writes a job summary (`$GITHUB_STEP_SUMMARY`). The reusable GitHub Actions workflow `.github/workflows/stlc-website-check.yml` wraps it for application repositories; it has been verified by running its steps locally, not yet on hosted GitHub Actions.
+
+Safety: GET/HEAD only, no form submission except approved GET search, no clicks on controls that could change state, off-origin redirects blocked, auth-required pages reported as gaps. Not covered: logged-in areas, transactional journeys, source-aware component tests.
 
 `npm run test:url-mvp` runs the acceptance suite (roadmap §7A.7) against the labeled fixture in `examples/website-fixture/`, which has seeded defects and a must-never-submit POST form. `npm run test:pipeline` runs the pipeline unit tests.
 

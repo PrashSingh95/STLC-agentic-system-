@@ -26,12 +26,15 @@ faq.addEventListener('click', () => { const open = faq.getAttribute('aria-expand
 
 export function createWebsiteFixture() {
   let posts = 0;
+  let variant = 'default'; // 'changed': visual change on /store and a server error on /catalog (regression fixture)
   return http.createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
     res.setHeader('content-type', 'text/html; charset=utf-8');
     if (req.method === 'POST') { posts += 1; return res.end(html('Subscribed', 'Subscribed')); }
+    if (url.pathname === '/__fixture/variant') { variant = url.searchParams.get('name') === 'changed' ? 'changed' : 'default'; res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ variant })); }
     if (url.pathname === '/__fixture/posts') { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ posts })); }
-    if (url.pathname === '/store') return res.end(html('Local Store', 'Local Store', storeContent));
+    if (url.pathname === '/store') return res.end(html('Local Store', 'Local Store', (variant === 'changed' ? '<p style="background:#c00;color:#fff;padding:40px;font-size:32px">Flash sale banner</p>' : '') + storeContent));
+    if (url.pathname === '/catalog' && variant === 'changed') { res.statusCode = 500; return res.end(html('Error', 'Server error')); }
     // Seeded: image without alt text (accessibility) and a console error.
     if (url.pathname === '/catalog') return res.end(html('Catalog', 'Catalog', '<a href="/products/notebook">Notebook</a><a href="/products/missing">Legacy item</a><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="40" height="40"><script>console.error("seeded console error")</script>'));
     if (url.pathname === '/search') return res.end(html('Search results', `Search results for ${(url.searchParams.get('q') || '').replace(/[<>&"]/g, '')}`, '<ul><li>Notebook</li></ul>'));
