@@ -9,7 +9,8 @@ This repository is a deterministic local STLC prototype: it has read-only inspec
 | Mode | Status | Entry point |
 |---|---|---|
 | Repository/backend | Experimental; inspect and plan are read-only, bundled demo execution is approval-gated | `python3 scripts/stlc.py inspect/plan/run-demo` |
-| Website URL | Experimental; bounded, read-only, same-origin discovery and objective smoke assertions | `npm run website:smoke -- --url URL --policy POLICY.json` |
+| Website URL workflow | Experimental, acceptance-tested on the local fixture: exploration → website map → designed cases with oracles → generated Playwright suite → real-browser execution → classified defects → quality gate → report | `python3 scripts/stlc_workflow.py start --url URL --allow-origin ORIGIN` |
+| Website URL smoke | Experimental; bounded, read-only, same-origin discovery and objective smoke assertions | `npm run website:smoke -- --url URL --policy POLICY.json` |
 | Agent runtime | Experimental; runs one registry agent per stage on the Claude API with policy-gated tools; not yet wired into the full workflow | `python3 scripts/stlc_agent.py run --agent NAME ...` |
 | Mobile app | Entry mode defined; execution planned and capability-gated because no device/build adapter exists | Not available yet |
 | Dashboard/API | Planned; no service exists | Not available |
@@ -25,6 +26,39 @@ python3 scripts/stlc_run.py --request examples/run-request.website.example.json 
 Input and report contracts live in `schemas/run-request.schema.json` and `schemas/run-report.schema.json`. Website mode routes to the bounded Playwright adapter. Requests without an exact allowed origin are blocked. Mobile requests are accepted by the contract and return a structured blocked report until a device worker exists. Repository requests are path-authorization checked; shared-run execution is limited to the bundled demo and requires explicit `approved` and `allow_bundled_demo_execution` policy fields. Arbitrary repository code is not executed.
 
 Run `npm run test:contract` to check the contract validation cases. `examples/run-request.repository.example.json` is the controlled bundled-demo request, and `examples/run-request.mobile.example.json` shows the accepted mobile request shape; it returns `blocked` until a compatible worker is configured.
+
+### Website workflow (URL-only testing)
+
+One command tests an authorized website from its URL alone; no repository, commit or requirements needed:
+
+```sh
+python3 scripts/stlc_workflow.py start --url http://localhost:3000/ --allow-origin http://localhost:3000
+python3 scripts/stlc_workflow.py status <run_id>     # stage-by-stage progress
+python3 scripts/stlc_workflow.py report <run_id>     # human-readable report
+python3 scripts/stlc_workflow.py cancel <run_id>     # stops at the next stage boundary
+python3 scripts/stlc_workflow.py resume <run_id>     # re-runs only unfinished stages
+python3 scripts/stlc_workflow.py list
+```
+
+Stages, each checkpointed in `artifacts/workflow-runs/<run_id>/run-state.json`:
+
+| Stage | Output | What happens |
+|---|---|---|
+| authorize | `policy.json` | Target origin must be passed with `--allow-origin`; otherwise the run is blocked before any browser starts |
+| explore | `website-map.json`, `evidence/` | Same-origin crawl; clicks only ARIA tabs/disclosures; runs approved GET searches; records element inventory with verified-unique role/name locators, axe results, console errors, failed requests, 375px overflow, broken links, auth-required (401/403) pages, exclusions |
+| design | `test-cases.json` | Navigation, heading, accessibility, responsive, console, broken-link, unknown-route (negative), UI-state, search and requirement cases; each has an oracle (`requirement`, `standard_invariant`, `observed_behavior`, …) |
+| agent_design | merged into `test-cases.json` | Optional (`--agents`): `frontend-testing-agent` proposes extra cases; each is validated against the map and policy before it is kept |
+| generate / validate | `suite/` | Renders cases to a Playwright suite (checksummed manifest; page text embedded as escaped literals); `--list` validation before execution |
+| execute | `execution-results.json` | Fresh browser context per test, one retry; the suite enforces the same origin policy |
+| analyze | `defects.json` | Confirmed vs suspected vs flaky vs environment failures; repeated symptoms grouped (site-wide axe rule, route template) |
+| agent_review | `agents/test-report-agent/…` | Optional (`--agents`): agent checks each defect against its screenshots; advisory only |
+| report | `test-report.json`, `test-report.md` | Counts, defects with reproduction steps and evidence, coverage gaps, deterministic quality gate (`pass` / `fail` / `inconclusive`) |
+
+Useful options: `--expectations FILE` (independent expected titles/headings/search results; turns checks into requirement-backed cases), `--search-query TEXT`, `--allow-dependency-origin ORIGIN` (the app's own API or CDN on another origin; blocked requests are listed in the report), `--max-pages`, `--budget-minutes`, `--agents`. Exit codes: 0 gate pass, 1 gate fail, 2 inconclusive/blocked/cancelled, 3 workflow error.
+
+Safety: GET/HEAD only, no form submission except approved GET search, no clicks on controls that could change state, off-origin redirects blocked, auth-required pages reported as gaps. Not covered: logged-in areas, transactional journeys, visual baselines, cross-browser matrix.
+
+`npm run test:url-mvp` runs the acceptance suite (roadmap §7A.7) against the labeled fixture in `examples/website-fixture/`, which has seeded defects and a must-never-submit POST form. `npm run test:pipeline` runs the pipeline unit tests.
 
 ### Agent runtime (experimental)
 
@@ -56,7 +90,7 @@ Let the execution agent run the smoke adapter itself against an authorized origi
 
 Each run writes `<agent>.result.json` (the agent's structured result plus model, token usage and the evidence check) and `<agent>.transcript.json` (full message history and a tool-call audit log) to `artifacts/agent-runs/<run_id>/`. Exit codes: 0 for `complete` or `ready`, 2 for `blocked`, 1 for `failed`. The default model is `claude-opus-5-5` at `--effort high`, with server-side refusal fallbacks enabled (`--no-fallbacks` turns them off). Live runs are billed to your API account. `npm run test:agents` runs the runtime's unit tests against a scripted client and makes no API calls.
 
-Limits: agents run one stage at a time; the full workflow does not chain them yet (backlog STLC-10). `stlc-orchestrator` has no tools, because orchestration stays deterministic code. There are no browser-interaction tools yet (click, fill, search).
+Agents also run as optional stages of the website workflow (`--agents`). `stlc-orchestrator` has no tools, because orchestration stays deterministic code. Agents do not drive the browser directly; they propose cases that the validator and generator turn into executable tests.
 
 ### Quickstart: authorized local website URL
 
@@ -98,6 +132,7 @@ Inspect/plan are read-only. `run-demo` starts a localhost Node.js server and tes
 - `skills/`: 7 reusable skill definitions from v0.1
 - `adapters/repositories/github_local.py`: GitHub/local checkout read-only framework and test discovery
 - `scripts/stlc.py`: inspect/plan/approved demo workflow
+- `pipeline/`: website workflow (DSL, designer, generator, analyzer, state machine); CLI in `scripts/stlc_workflow.py`; explorer in `scripts/website-explore.mjs`
 - `runtime/`: agent runtime (spec loader, policy-gated tools, Claude agent loop); CLI in `scripts/stlc_agent.py`
 - `tests/run_demo.py`: runnable HTTP backend and Chromium frontend smoke tests
 - `examples/demo-repo/`: minimal example FE + BE app

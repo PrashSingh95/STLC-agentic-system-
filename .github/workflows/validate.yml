@@ -21,6 +21,8 @@ jobs:
         run: npm run test:contract
       - name: Agent runtime unit tests (scripted client, no API calls)
         run: npm run test:agents
+      - name: Website pipeline unit tests (no browser, no model)
+        run: npm run test:pipeline
       - name: Inspect repository read-only
         run: python3 scripts/stlc.py inspect --config examples/platform.project.json --output artifacts/repository-inventory.json
       - name: Create preliminary testing plan

@@ -70,7 +70,9 @@ class AgentRuntimeTests(unittest.TestCase):
                 self.assertIn(f"# Skill: {skill}", prompt)
 
     def test_strict_tool_schemas_forbid_extra_fields(self):
-        for tool in build_tool_registry().values():
+        tools = build_tool_registry().values()
+        self.assertEqual([t.name for t in tools if not t.strict], ["propose_test_cases"])  # validated in code instead
+        for tool in (t for t in tools if t.strict):
             schema = tool.definition()["input_schema"]
             self.assertFalse(schema["additionalProperties"], tool.name)
             self.assertEqual(sorted(schema["required"]), sorted(schema["properties"]), tool.name)

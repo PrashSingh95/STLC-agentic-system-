@@ -65,10 +65,13 @@ class Tool:
     description: str
     input_schema: dict[str, Any]
     handler: Callable[[RunContext, dict[str, Any]], Any] | None
+    strict: bool = True  # False only where the handler validates input itself (nested optional DSL fields)
 
     def definition(self) -> dict[str, Any]:
-        return {"name": self.name, "description": self.description,
-                "input_schema": self.input_schema, "strict": True}
+        d = {"name": self.name, "description": self.description, "input_schema": self.input_schema}
+        if self.strict:
+            d["strict"] = True
+        return d
 
 
 def _schema(properties: dict[str, Any]) -> dict[str, Any]:
@@ -159,6 +162,82 @@ def run_website_smoke(ctx: RunContext, args: dict[str, Any]) -> str:
     }, indent=2)
 
 
+def propose_test_cases(ctx: RunContext, args: dict[str, Any]) -> str:
+    """Validate proposed DSL cases against input/website-map.json and the run policy; persist accepted ones."""
+    from pipeline.dsl import MapIndex, validate_case  # local import keeps runtime usable without the pipeline
+
+    cases = args.get("cases")
+    if not isinstance(cases, list) or not cases:
+        raise ToolError("cases must be a non-empty array")
+    if len(cases) > 10:
+        raise ToolError("at most 10 cases per call")
+    website_map = json.loads(ctx.resolve("input/website-map.json").read_text(encoding="utf-8"))
+    index = MapIndex(website_map, ctx.authorization.get("allowed_origins", []))
+    out_path = ctx.run_dir / "proposed-cases.json"
+    stored = json.loads(out_path.read_text(encoding="utf-8")) if out_path.exists() else {"cases": []}
+    if len(stored["cases"]) + len(cases) > 25:
+        raise ToolError("proposal budget exhausted (25 cases per run)")
+    accepted, rejected = [], []
+    for raw in cases:
+        case = _drop_nulls(raw) if isinstance(raw, dict) else raw
+        if isinstance(case, dict):
+            case.setdefault("domain", "frontend")
+            case.setdefault("requirement_ids", [])
+            case["source"] = "agent_proposal"
+            case["safety"] = {"mutating": False}
+            for s in case.get("steps", []) if isinstance(case.get("steps"), list) else []:
+                if isinstance(s, dict) and isinstance(s.get("locator"), dict):
+                    s["locator"].setdefault("strategy", "role")
+            for a in case.get("assertions", []) if isinstance(case.get("assertions"), list) else []:
+                if isinstance(a, dict) and isinstance(a.get("locator"), dict):
+                    a["locator"].setdefault("strategy", "role")
+        errors = validate_case(case, index) if isinstance(case, dict) else ["case must be an object"]
+        if errors:
+            rejected.append({"id": case.get("id") if isinstance(case, dict) else None, "errors": errors})
+        else:
+            accepted.append(case)
+    stored["cases"].extend(accepted)
+    ctx.run_dir.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(stored, indent=2), encoding="utf-8")
+    return json.dumps({"accepted": [c["id"] for c in accepted], "rejected": rejected,
+                       "stored": ctx.virtual(out_path)}, indent=2)
+
+
+def _drop_nulls(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: _drop_nulls(v) for k, v in value.items() if v is not None}
+    if isinstance(value, list):
+        return [_drop_nulls(v) for v in value]
+    return value
+
+
+PROPOSAL_SCHEMA = {
+    "type": "object",
+    "properties": {"cases": {"type": "array", "maxItems": 10, "items": {
+        "type": "object",
+        "properties": {
+            "id": {"type": "string", "description": "e.g. AGT-001"},
+            "title": {"type": "string"},
+            "kind": {"type": "string", "enum": ["navigation", "search", "ui_state", "requirement", "exploratory", "accessibility", "responsive"]},
+            "priority": {"type": "string", "enum": ["P0", "P1", "P2", "P3"]},
+            "severity_if_failed": {"type": "string", "enum": ["critical", "high", "medium", "low", "info"]},
+            "target_url": {"type": "string"},
+            "steps": {"type": "array", "description": "First step must be goto. ops: goto{url}, click{locator}, fill{locator,value}, press{locator,key}. "
+                      "Locators are {role, name} exactly as listed in website-map elements with locator_status 'unique'.",
+                      "items": {"type": "object"}},
+            "assertions": {"type": "array", "description": "types: status_below{value}, status_between{min,max}, title_nonempty, title_equals{value}, "
+                           "h1_present, h1_equals{value}, text_visible{value}, locator_visible{locator}, attribute_equals{locator,attribute,value}, "
+                           "url_contains{value}, axe_no_violations{impacts}, no_horizontal_overflow{width}, no_console_errors",
+                           "items": {"type": "object"}},
+            "oracle": {"type": "object", "description": "{type: requirement|approved_baseline|standard_invariant|observed_behavior|hypothesis, ref, confidence: high|medium|low}"},
+            "requirement_ids": {"type": "array", "items": {"type": "string"}},
+        },
+        "required": ["id", "title", "kind", "priority", "severity_if_failed", "target_url", "steps", "assertions", "oracle"],
+    }}},
+    "required": ["cases"],
+}
+
+
 # ---------------------------------------------------------------- registry
 
 FINDING_SCHEMA = _schema({
@@ -196,6 +275,11 @@ def build_tool_registry() -> dict[str, Tool]:
              "screenshots) against an authorized URL. Returns the report path and non-passing cases.",
              _schema({"url": {"type": "string", "description": "Absolute http(s) URL on an authorized origin"}}),
              run_website_smoke),
+        Tool("propose_test_cases",
+             "Propose read-only web test cases in the STLC DSL. Each case is validated against input/website-map.json and the "
+             "run policy (authorized origins, observed unique locators, click only navigate/toggle elements, fill/press only GET "
+             "search inputs, explicit oracle). Returns accepted IDs and per-case errors so you can fix and resubmit.",
+             PROPOSAL_SCHEMA, propose_test_cases, strict=False),
         Tool(SUBMIT_TOOL, "Submit this stage's final structured result. Call exactly once, at the end.",
              RESULT_SCHEMA, None),
     ]

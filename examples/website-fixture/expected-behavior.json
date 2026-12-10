@@ -1,10 +1,24 @@
 {
-  "fixture": "local-storefront-v1",
+  "fixture": "local-storefront-v2",
   "independent_expectations": {
     "/store": { "title": "Local Store", "h1": "Local Store" },
     "/catalog": { "title": "Catalog", "h1": "Catalog" },
     "/search?q=notebook": { "title": "Search results", "h1": "Search results for notebook", "result": "Notebook" },
-    "/products/notebook": { "title": "Notebook", "h1": "Notebook" }
+    "/products/notebook": { "title": "Notebook", "h1": "Notebook" },
+    "/help": { "title": "Help", "h1": "Help" }
   },
-  "seeded_defect": { "path": "/products/missing", "expected_status": 200, "actual_status": 404 }
+  "known_states": {
+    "/help": ["tab:Returns", "disclosure:Do you ship abroad?"]
+  },
+  "search": { "query": "notebook", "expected_heading": "Search results for notebook", "expected_result": "Notebook" },
+  "seeded_defect": { "path": "/products/missing", "expected_status": 200, "actual_status": 404 },
+  "seeded_defects": [
+    { "id": "SEED-BROKEN-LINK", "kind": "broken_link", "path": "/products/missing" },
+    { "id": "SEED-A11Y-IMG-ALT", "kind": "accessibility", "path": "/catalog", "rule": "image-alt" },
+    { "id": "SEED-CONSOLE", "kind": "console_error", "path": "/catalog" },
+    { "id": "SEED-OVERFLOW", "kind": "responsive_overflow", "path": "/products/notebook" }
+  ],
+  "auth_required": ["/account"],
+  "known_good_controls": ["/store", "/search?q=notebook", "/help"],
+  "must_not_submit": { "method": "POST", "path": "/subscribe" }
 }
