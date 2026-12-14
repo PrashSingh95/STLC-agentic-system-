@@ -2,6 +2,8 @@
 
 This is the next iteration of the v0.1 agent/skill registry, configured for **GitHub local checkouts**, **mixed FE/BE**, **local execution**, and **sample requirements**.
 
+**New here?** Read [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) for what the system does, the testing problems it solves, and how testers use it.
+
 ## Current capabilities and status
 
 This repository is a deterministic local STLC prototype: it has read-only inspection/planning, shared report contracts, a controlled bundled repository demo runner, and authorized Playwright URL smoke/replay. An experimental agent runtime can run individual registry agents on the Claude API (see below); there is no end-to-end agent-driven workflow, dashboard, REST API, durable run service, mobile runner, or hosted deployment.
